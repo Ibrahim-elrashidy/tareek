@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#73a89a" />
+<title>طريقك — المواصلات في القاهرة الكبرى على الخريطة</title>
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<link rel="stylesheet" href="vendor/leaflet.css" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">
+      <span class="logo">ط</span>
+      <div>
+        <h1>طريقك</h1>
+        <p>ميكروباص وأتوبيس ومترو في القاهرة الكبرى</p>
+      </div>
+    </div>
+    <button id="installBtn" class="ghost" hidden>تثبيت التطبيق</button>
+  </header>
+
+  <div id="map" aria-label="خريطة الخطوط"></div>
+
+  <div id="recNotice" class="rec-notice" hidden>
+    <strong>سجّل وإنت ماسك التليفون.</strong> سيب الشاشة مفتوحة والتطبيق قدامك أثناء المشوار،
+    ودقة الـ GPS في الشوارع الزحمة من ١٠ لـ ٣٠ متر.
+  </div>
+
+  <div id="hint" class="hint">دوس على الخريطة تحدد مكان البداية، وبعدها مكان النزول</div>
+
+  <div id="fab">
+    <button id="locBtn" class="round" title="استخدم موقعي">◎</button>
+    <button id="recBtn" class="round rec" title="تسجيل مشوار">●</button>
+  </div>
+
+  <section id="sheet" class="sheet">
+    <div id="sheetHandle" class="handle"><span></span></div>
+
+    <div id="resultPane">
+      <div class="row">
+        <button id="pickOrigin" class="chip active">مكان البداية</button>
+        <button id="pickDest" class="chip">مكان النزول</button>
+        <button id="microOnly" class="chip">ميكروباص بس</button>
+        <button id="metroChip" class="chip active">مترو/ترددي</button>
+        <button id="resetBtn" class="chip plain">امسح</button>
+      </div>
+      <p id="approxNote" class="muted small" style="margin:2px 2px 6px">الأتوبيس الترددي مرسوم تقريبيًا على الطريق الدائري (محطات المرحلة الأولى + امتداد المقطم).</p>
+      <div id="results"><p class="muted">حدد النقطتين على الخريطة عشان نشوف الخطوط.</p></div>
+    </div>
+
+    <div id="recPane" hidden>
+      <div class="rec-head">
+        <h2>تسجيل مشوار</h2>
+        <button id="closeRec" class="chip plain small-chip">رجوع للنتايج</button>
+      </div>
+      <div id="recExtra">
+      <p class="muted small">
+        التسجيل بيبدأ بس لما تدوس «ابدأ»، وبينتهي لما تدوس «إيقاف». المسار بيتحفظ على تليفونك بس،
+        ومش بيتبعت لأي حد. سيب الشاشة مفتوحة والتطبيق قدامك، ودقة الـ GPS من ١٠ لـ ٣٠ متر.
+      </p>
+      </div>
+      <div class="rec-status">
+        <div><span id="recTime">٠٠:٠٠</span><small>المدة</small></div>
+        <div><span id="recDist">٠ كم</span><small>المسافة</small></div>
+        <div><span id="recPts">٠</span><small>نقطة</small></div>
+      </div>
+      <div class="row">
+        <button id="startRec" class="primary">ابدأ</button>
+        <button id="stopRec" class="danger" hidden>إيقاف وحفظ</button>
+        <button id="discardRec" class="chip plain" hidden>إلغاء</button>
+      </div>
+      <p id="recMsg" class="muted small"></p>
+      <div id="recExtra2">
+        <h3>مشاويري (<span id="traceCount">٠</span>)</h3>
+        <div id="traces"></div>
+        <button id="exportAll" class="chip plain" hidden>نزّل كل المسارات (GeoJSON)</button>
+      </div>
+    </div>
+  </section>
+</div>
+<script src="vendor/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
