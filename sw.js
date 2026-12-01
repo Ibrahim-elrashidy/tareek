@@ -1,8 +1,8 @@
 /* طريقك service worker: app shell offline + آخر البلاطات اللي شفتها */
-const VERSION = 'tr-v3';
+const VERSION = 'tr-v4';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
-  'vendor/leaflet.js', 'vendor/leaflet.css', 'data/routes.json', 'data/metro.json', 'data/rail.json',
+  'vendor/leaflet.js', 'vendor/leaflet.css', 'data/routes.json', 'data/metro.json', 'data/rail.json', 'data/community.json',
   'icons/icon-192.png', 'icons/icon-512.png',
 ];
 const TILE_CACHE = 'tr-tiles-v1';

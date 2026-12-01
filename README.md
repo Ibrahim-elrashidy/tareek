@@ -32,3 +32,6 @@ self-hosted tiles). The tile URL is read at runtime so it can be switched withou
 - Map tiles: © OpenStreetMap contributors, ODbL.
 - Code: MIT, see LICENSE. The GTFS-derived route data keeps its CC BY-NC-SA terms, so the app
   stays non-commercial.
+
+## Community traces
+Riders can upload a recorded trace from the app (opens a prefilled GitHub issue). `python3 tools/merge_traces.py` reviews open "مسار" issues and merges valid ones into `data/community.json`. Rail data: OpenStreetMap contributors (ODbL), HOT/HDX snapshot 2026-11-15.

@@ -96,7 +96,7 @@
         score: bo.dist + bd.dist + rideKm * 0.12,
       });
     }
-    for (const t of loadTraces()) {
+    for (const t of loadTraces().concat(state.community || [])) {
       if (!t.pts || t.pts.length < 2) continue;
       if (state.microOnly && t.vehicle !== 'ميكروباص') continue;
       const pts = t.pts.map((p) => [p[0], p[1]]);
@@ -107,7 +107,7 @@
       if (rideKm < 0.3) continue;
       out.push({
         r: { na: t.line || 'مسار مسجّل', ag: 'user', ha: (t.from || '؟') + ' ← ' + (t.to || '؟') },
-        label: 'مسجّل من تسجيلك' + (t.vehicle ? ' · ' + t.vehicle : ''),
+        label: (t.community ? 'مسار من مستخدم' : 'مسجّل من تسجيلك') + (t.vehicle ? ' · ' + t.vehicle : ''),
         pts, bo, bd, rideKm,
         boardStop: t.from || null, dropStop: t.to || null,
         score: bo.dist + bd.dist + rideKm * 0.12 - 0.5,
@@ -155,11 +155,7 @@
       }
     }
     R.g = { nodes, adj };
-    R.snap = R.stations.map((s) => {
-      let best = -1; let bd = 0.6;
-      nodes.forEach((n, i) => { const d = km({ lat: s[1], lon: s[2] }, { lat: n[0], lon: n[1] }); if (d < bd) { bd = d; best = i; } });
-      return best;
-    });
+    R.snap = R.stations.map((s) => { const v = idx.get(s[3] + ',' + s[4]); return v === undefined ? -1 : v; });
   }
 
   function railPath(src, dst) {
@@ -364,6 +360,7 @@
   function traceStats(t) {
     let dist = 0;
     for (let i = 1; i < t.pts.length; i++) {
+      if (t.pts[i][4]) continue;
       dist += km({ lat: t.pts[i][0], lon: t.pts[i][1] }, { lat: t.pts[i - 1][0], lon: t.pts[i - 1][1] });
     }
     const dur = t.pts.length > 1 ? (t.pts[t.pts.length - 1][2] - t.pts[0][2]) / 1000 : 0;
@@ -382,11 +379,12 @@
       const when = `${ar(d.getDate())}/${ar(d.getMonth() + 1)} ${ar(String(d.getHours()).padStart(2, '0'))}:${ar(String(d.getMinutes()).padStart(2, '0'))}`;
       return `<div class="trace" data-id="${t.id}">
         <div><b>${when}${t.vehicle ? ' · ' + t.vehicle : ''}${t.line ? ' · ' + esc(t.line) : ''}</b>${(t.from || t.to) ? '<small class="meta">' + esc(t.from || '؟') + ' ← ' + esc(t.to || 'مش محدد') + (t.partial ? ' (جزء من مشوار)' : '') + '</small>' : ''}<small>${fmtKm(s.dist)} · ${ar(Math.round(s.dur / 60))} دقيقة · ${ar(t.pts.length)} نقطة</small></div>
-        <div class="acts"><button data-act="show">عرض</button><button data-act="del">حذف</button></div>
+        <div class="acts"><button data-act="up">رفع</button><button data-act="show">عرض</button><button data-act="del">حذف</button></div>
       </div>`;
     }).join('');
     box.querySelectorAll('.trace').forEach((el) => {
       const id = el.dataset.id;
+      el.querySelector('[data-act="up"]').addEventListener('click', () => uploadTrace(id));
       el.querySelector('[data-act="show"]').addEventListener('click', () => showTrace(id));
       el.querySelector('[data-act="del"]').addEventListener('click', () => {
         saveTraces(loadTraces().filter((t) => t.id !== id));
@@ -394,6 +392,44 @@
         traceLayer.clearLayers();
       });
     });
+  }
+
+  // Simplify (Douglas-Peucker, ~15 m) and round, so an upload stays small.
+  function simplify(pts, tolKm) {
+    if (pts.length < 3) return pts;
+    const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [s, e] = stack.pop();
+      let md = 0; let mi = -1;
+      for (let i = s + 1; i < e; i++) {
+        const d = distSeg(pts[i], pts[s], pts[e]);
+        if (d > md) { md = d; mi = i; }
+      }
+      if (md > tolKm && mi > 0) { keep[mi] = 1; stack.push([s, mi], [mi, e]); }
+    }
+    return pts.filter((_, i) => keep[i]);
+  }
+  function distSeg(p, a2, b2) {
+    const kx = KY * Math.cos((p[0] * Math.PI) / 180);
+    const ax = (a2[1] - p[1]) * kx; const ay = (a2[0] - p[0]) * KY;
+    const bx = (b2[1] - p[1]) * kx; const by = (b2[0] - p[0]) * KY;
+    const dx = bx - ax; const dy = by - ay; const l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+    return Math.hypot(ax + dx * t, ay + dy * t);
+  }
+
+  const REPO = 'https://github.com/Ibrahim-elrashidy/tareek';
+  function uploadTrace(id) {
+    const t = loadTraces().find((x) => x.id === id);
+    if (!t) return;
+    const pts = simplify(t.pts, 0.015).map((p) => [+p[1].toFixed(5), +p[0].toFixed(5)]);
+    const payload = JSON.stringify({ v: 1, vehicle: t.vehicle || '', line: t.line || '', from: t.from || '', to: t.to || '', partial: !!t.partial, trip: t.tripId || '', t: new Date(t.pts[0][2]).toISOString().slice(0, 10), c: pts });
+    const body = 'مسار مرفوع من تطبيق طريقك. ابعت الـ issue زي ما هو.\n\n```json\n' + payload + '\n```\n';
+    const url = REPO + '/issues/new?labels=trace&title=' + encodeURIComponent('مسار: ' + (t.line || t.vehicle || '') + ' ' + (t.from || '') + ' - ' + (t.to || '')) + '&body=' + encodeURIComponent(body);
+    if (url.length > 7500) { recMsg('المسار كبير على الرفع المباشر. جرّب تقسّمه لأجزاء أقصر.'); return; }
+    window.open(url, '_blank', 'noopener');
+    recMsg('اتفتحت صفحة GitHub. دوس "Submit new issue" عشان المسار يوصلنا (محتاج حساب GitHub).');
   }
 
   function showTrace(id) {
@@ -416,10 +452,11 @@
     if (!navigator.geolocation) { recMsg('المتصفح مش بيدعم تحديد الموقع'); return; }
     const vehicle = $('fVehicle').value;
     if (!vehicle) { recMsg('اختار وسيلة المواصلات الأول.'); return; }
-    rec = { active: true, watchId: null, pts: [], t0: Date.now(), timer: null, line: null,
+    rec = { active: true, paused: false, pausedMs: 0, pauseT: 0, newSeg: false, watchId: null, pts: [], t0: Date.now(), timer: null, line: null,
       meta: { vehicle, line: $('fLine').value.trim(), from: $('fFrom').value.trim(), tripId: rec.tripId || ('trip' + Date.now()) } };
     $('startRec').hidden = true;
     $('stopRec').hidden = false;
+    $('pauseRec').hidden = false;
     $('discardRec').hidden = false;
     $('recBtn').classList.add('on');
     document.querySelector('.sheet').classList.add('recording');
@@ -444,7 +481,10 @@
   function onPos(p) {
     if (!rec.active) return;
     const { latitude: lat, longitude: lon, accuracy } = p.coords;
-    rec.pts.push([lat, lon, Date.now(), Math.round(accuracy || 0)]);
+    if (rec.paused) { showUser(lat, lon, accuracy); return; }
+    const pt = [lat, lon, Date.now(), Math.round(accuracy || 0)];
+    if (rec.newSeg) { pt.push(1); rec.newSeg = false; rec.line = L.polyline([], { color: '#d94a4a', weight: 5 }).addTo(traceLayer); }
+    rec.pts.push(pt);
     rec.line.addLatLng([lat, lon]);
     showUser(lat, lon, accuracy);
     if (rec.pts.length === 1) map.setView([lat, lon], 15);
@@ -468,10 +508,11 @@
 
   function updateRecStats() {
     if (!rec.active) return;
-    const secs = Math.round((Date.now() - rec.t0) / 1000);
+    const secs = Math.round(((rec.paused ? rec.pauseT : Date.now()) - rec.t0 - rec.pausedMs) / 1000);
     $('recTime').textContent = ar(String(Math.floor(secs / 60)).padStart(2, '0')) + ':' + ar(String(secs % 60).padStart(2, '0'));
     let dist = 0;
     for (let i = 1; i < rec.pts.length; i++) {
+      if (rec.pts[i][4]) continue;
       dist += km({ lat: rec.pts[i][0], lon: rec.pts[i][1] }, { lat: rec.pts[i - 1][0], lon: rec.pts[i - 1][1] });
     }
     $('recDist').textContent = fmtKm(dist);
@@ -483,9 +524,12 @@
     navigator.geolocation.clearWatch(rec.watchId);
     clearInterval(rec.timer);
     saveDraft();
+    if (rec.paused) { rec.pausedMs += Date.now() - rec.pauseT; rec.paused = false; }
+    $('pauseRec').textContent = '⏸ توقف مؤقت'; $('recBtn').classList.remove('paused');
     rec.active = false;
     $('recBtn').classList.remove('on');
     $('stopRec').hidden = true;
+    $('pauseRec').hidden = true;
     $('discardRec').hidden = true;
     const sh = document.querySelector('.sheet');
     sh.classList.remove('recording');
@@ -532,6 +576,23 @@
     } catch {}
   }
 
+  function togglePause() {
+    if (!rec.active) return;
+    if (!rec.paused) {
+      rec.paused = true; rec.pauseT = Date.now();
+      $('pauseRec').textContent = '▶ كمّل التسجيل';
+      $('recBtn').classList.add('paused');
+      recMsg('التسجيل متوقف مؤقتًا. الوقت والمسافة مش بيتحسبوا.');
+    } else {
+      rec.pausedMs += Date.now() - rec.pauseT;
+      rec.paused = false; rec.newSeg = true;
+      $('pauseRec').textContent = '⏸ توقف مؤقت';
+      $('recBtn').classList.remove('paused');
+      recMsg('');
+    }
+    saveDraft();
+  }
+
   function discardRec() {
     if (!rec.active) return;
     navigator.geolocation.clearWatch(rec.watchId);
@@ -541,6 +602,7 @@
     try { localStorage.removeItem(DRAFT_KEY); } catch {}
     $('startRec').hidden = false;
     $('stopRec').hidden = true;
+    $('pauseRec').hidden = true;
     $('discardRec').hidden = true;
     $('recBtn').classList.remove('on');
     document.querySelector('.sheet').classList.remove('recording');
@@ -642,6 +704,7 @@
     window.addEventListener('resize', updateSheetH);
     $('startRec').addEventListener('click', startRec);
     $('stopRec').addEventListener('click', stopRec);
+    $('pauseRec').addEventListener('click', togglePause);
     $('discardRec').addEventListener('click', discardRec);
     $('saveEnd').addEventListener('click', () => finishLeg(false));
     $('saveNext').addEventListener('click', () => finishLeg(true));
@@ -669,12 +732,14 @@
   }
 
   async function init() {
-    const [routes, metro, rail] = await Promise.all([
+    const [routes, metro, rail, community] = await Promise.all([
       fetch('data/routes.json').then((r) => r.json()),
       fetch('data/metro.json').then((r) => r.json()).catch(() => null),
       fetch('data/rail.json').then((r) => r.json()).catch(() => null),
+      fetch('data/community.json').then((r) => r.json()).catch(() => null),
     ]);
     state.rail = rail;
+    state.community = (community && community.traces || []).map((c) => ({ community: true, id: c.id, vehicle: c.vehicle, line: c.line, from: c.from, to: c.to, pts: c.c.map((p) => [p[1], p[0], 0, 0]) }));
     state.data = routes;
     state.metro = metro;
     setupMap();
