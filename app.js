@@ -379,7 +379,7 @@
       const when = `${ar(d.getDate())}/${ar(d.getMonth() + 1)} ${ar(String(d.getHours()).padStart(2, '0'))}:${ar(String(d.getMinutes()).padStart(2, '0'))}`;
       return `<div class="trace" data-id="${t.id}">
         <div><b>${when}${t.vehicle ? ' · ' + t.vehicle : ''}${t.line ? ' · ' + esc(t.line) : ''}</b>${(t.from || t.to) ? '<small class="meta">' + esc(t.from || '؟') + ' ← ' + esc(t.to || 'مش محدد') + (t.partial ? ' (جزء من مشوار)' : '') + '</small>' : ''}<small>${fmtKm(s.dist)} · ${ar(Math.round(s.dur / 60))} دقيقة · ${ar(t.pts.length)} نقطة</small></div>
-        <div class="acts"><button data-act="up"${t.uploaded ? ' disabled' : ''}>${t.uploaded ? 'تم الرفع ✓' : 'رفع'}</button><button data-act="show">عرض</button><button data-act="del">حذف</button></div>
+        <div class="acts"><button data-act="up" title="بيبعت المسار مبسّطًا للمراجعة"${t.uploaded ? ' disabled' : ''}>${t.uploaded ? 'تم الرفع ✓' : 'رفع'}</button><button data-act="show">عرض</button><button data-act="del">حذف</button></div>
       </div>`;
     }).join('');
     box.querySelectorAll('.trace').forEach((el) => {
@@ -579,7 +579,7 @@
       saveTraces(list);
       renderTraces();
       runMatch();
-      recMsg(next ? 'اتحفظ الجزء ده. اكتب بيانات المواصلة اللي بعدها وادوس ابدأ.' : 'اتحفظ على تليفونك. تقدر تنزّله GeoJSON من تحت.');
+      recMsg(next ? 'اتحفظ الجزء ده. اكتب بيانات المواصلة اللي بعدها وادوس ابدأ.' : 'اتحفظ على تليفونك بس. لو عايز تشاركه دوس «رفع» تحت (بيتبعت للمراجعة وممكن يظهر على الخريطة العامة).');
     }
     if (next) { $('fFrom').value = to; $('fLine').value = ''; rec.tripId = rec.meta && rec.meta.tripId; }
     else { rec.tripId = null; $('fLine').value = ''; $('fFrom').value = ''; $('fVehicle').value = ''; }

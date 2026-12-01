@@ -133,3 +133,5 @@ body{
 .round.rec.paused{background:#f2b035;border-color:#f2b035;color:#fff}
 .sheet.recording .chip{padding:10px 14px}
 .img.logo,img.logo{object-fit:cover;background:none}
+
+.sheet.recording #recPrivacy{display:none}
