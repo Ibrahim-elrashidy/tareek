@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Merge user-uploaded traces (GitHub issues titled "مسار: ...") into data/community.json.
+"""Also: python3 tools/merge_traces.py --file payloads.txt  (one JSON payload per line, from the upload form emails).
+Merge user-uploaded traces (GitHub issues titled "مسار: ...") into data/community.json.
 Usage: python3 tools/merge_traces.py [--close]   (needs no token for reading public issues)
 Review each trace printed before committing. Skips duplicates and anything malformed."""
 import json, re, sys, urllib.request
@@ -10,7 +11,15 @@ def get(url):
 db = json.load(open('data/community.json', encoding='utf-8'))
 have = {t['id'] for t in db['traces']}
 added = 0
-for it in get(f'https://api.github.com/repos/{REPO}/issues?state=open&per_page=100'):
+import hashlib
+items = []
+if '--file' in sys.argv:
+    for line in open(sys.argv[sys.argv.index('--file') + 1], encoding='utf-8'):
+        line = line.strip()
+        if line: items.append({'title': 'مسار', 'number': 'f' + hashlib.sha1(line.encode()).hexdigest()[:10], 'body': '```json\n' + line + '\n```'})
+else:
+    items = get(f'https://api.github.com/repos/{REPO}/issues?state=open&per_page=100')
+for it in items:
     if 'pull_request' in it or not it['title'].startswith('مسار'): continue
     m = re.search(r'```json\s*(\{.*?\})\s*```', it.get('body') or '', re.S)
     if not m: continue
@@ -20,7 +29,7 @@ for it in get(f'https://api.github.com/repos/{REPO}/issues?state=open&per_page=1
         assert all(len(p) == 2 and 24 < p[0] < 37 and 21 < p[1] < 32 for p in c)
     except Exception as e:
         print('skip', it['number'], e); continue
-    tid = 'gh%d' % it['number']
+    tid = 'gh%s' % it['number']
     if tid in have: continue
     db['traces'].append({'id': tid, 'vehicle': str(d.get('vehicle', ''))[:30], 'line': str(d.get('line', ''))[:60],
                          'from': str(d.get('from', ''))[:60], 'to': str(d.get('to', ''))[:60], 'c': c})

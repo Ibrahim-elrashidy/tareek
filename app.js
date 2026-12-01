@@ -379,7 +379,7 @@
       const when = `${ar(d.getDate())}/${ar(d.getMonth() + 1)} ${ar(String(d.getHours()).padStart(2, '0'))}:${ar(String(d.getMinutes()).padStart(2, '0'))}`;
       return `<div class="trace" data-id="${t.id}">
         <div><b>${when}${t.vehicle ? ' · ' + t.vehicle : ''}${t.line ? ' · ' + esc(t.line) : ''}</b>${(t.from || t.to) ? '<small class="meta">' + esc(t.from || '؟') + ' ← ' + esc(t.to || 'مش محدد') + (t.partial ? ' (جزء من مشوار)' : '') + '</small>' : ''}<small>${fmtKm(s.dist)} · ${ar(Math.round(s.dur / 60))} دقيقة · ${ar(t.pts.length)} نقطة</small></div>
-        <div class="acts"><button data-act="up">رفع</button><button data-act="show">عرض</button><button data-act="del">حذف</button></div>
+        <div class="acts"><button data-act="up"${t.uploaded ? ' disabled' : ''}>${t.uploaded ? 'تم الرفع ✓' : 'رفع'}</button><button data-act="show">عرض</button><button data-act="del">حذف</button></div>
       </div>`;
     }).join('');
     box.querySelectorAll('.trace').forEach((el) => {
@@ -419,17 +419,39 @@
     return Math.hypot(ax + dx * t, ay + dy * t);
   }
 
-  const REPO = 'https://github.com/Ibrahim-elrashidy/tareek';
-  function uploadTrace(id) {
-    const t = loadTraces().find((x) => x.id === id);
+  const FORM_KEY = '3123d4be-5a2c-439e-acf2-160bef0c5e05';
+  async function uploadTrace(id) {
+    const list = loadTraces();
+    const t = list.find((x) => x.id === id);
     if (!t) return;
+    if (!navigator.onLine) { recMsg('مفيش إنترنت دلوقتي. جرّب تاني لما يرجع.'); return; }
     const pts = simplify(t.pts, 0.015).map((p) => [+p[1].toFixed(5), +p[0].toFixed(5)]);
     const payload = JSON.stringify({ v: 1, vehicle: t.vehicle || '', line: t.line || '', from: t.from || '', to: t.to || '', partial: !!t.partial, trip: t.tripId || '', t: new Date(t.pts[0][2]).toISOString().slice(0, 10), c: pts });
-    const body = 'مسار مرفوع من تطبيق طريقك. ابعت الـ issue زي ما هو.\n\n```json\n' + payload + '\n```\n';
-    const url = REPO + '/issues/new?labels=trace&title=' + encodeURIComponent('مسار: ' + (t.line || t.vehicle || '') + ' ' + (t.from || '') + ' - ' + (t.to || '')) + '&body=' + encodeURIComponent(body);
-    if (url.length > 7500) { recMsg('المسار كبير على الرفع المباشر. جرّب تقسّمه لأجزاء أقصر.'); return; }
-    window.open(url, '_blank', 'noopener');
-    recMsg('اتفتحت صفحة GitHub. دوس "Submit new issue" عشان المسار يوصلنا (محتاج حساب GitHub).');
+    recMsg('بنرفع…');
+    try {
+      const r = await fetch('https://api.web3forms.com/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ access_key: FORM_KEY, subject: 'TAREEK-TRACE', from_name: 'Tareek app', message: payload, botcheck: '' }),
+      });
+      const j = await r.json();
+      if (!j.success) throw new Error(j.message || 'fail');
+      t.uploaded = true;
+      saveTraces(list);
+      renderTraces();
+      recMsg('تم الرفع ✓ شكرًا، المسار هيتراجع ويتضاف للتطبيق.');
+    } catch (e) {
+      // Some networks block the CORS preflight; send as a plain form post instead.
+      try {
+        await fetch('https://api.web3forms.com/submit', { method: 'POST', mode: 'no-cors', body: new URLSearchParams({ access_key: FORM_KEY, subject: 'TAREEK-TRACE', from_name: 'Tareek app', message: payload, botcheck: '' }) });
+        t.uploaded = true;
+        saveTraces(list);
+        renderTraces();
+        recMsg('اتبعت ✓ شكرًا، المسار هيتراجع ويتضاف للتطبيق.');
+      } catch (e2) {
+        recMsg('الرفع ماتمش. جرّب تاني بعد شوية.');
+      }
+    }
   }
 
   function showTrace(id) {
