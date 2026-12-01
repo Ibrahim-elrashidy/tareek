@@ -17,7 +17,7 @@
       <span class="logo">ط</span>
       <div>
         <h1>طريقك</h1>
-        <p>ميكروباص وأتوبيس ومترو في القاهرة الكبرى</p>
+        <p>ميكروباص وأتوبيس ومترو وقطر في القاهرة الكبرى</p>
       </div>
     </div>
     <button id="installBtn" class="ghost" hidden>تثبيت التطبيق</button>
@@ -33,8 +33,9 @@
   <div id="hint" class="hint">دوس على الخريطة تحدد مكان البداية، وبعدها مكان النزول</div>
 
   <div id="fab">
-    <button id="locBtn" class="round" title="استخدم موقعي">◎</button>
-    <button id="recBtn" class="round rec" title="تسجيل مشوار">●</button>
+    <button id="layerBtn" class="round" title="قمر صناعي / خريطة" aria-label="قمر صناعي"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg></button>
+    <button id="locBtn" class="round" title="موقعي" aria-label="موقعي"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+    <button id="recBtn" class="round rec" title="تسجيل مشوار" aria-label="تسجيل مشوار"><span class="rec-dot"></span><small>سجّل</small></button>
   </div>
 
   <section id="sheet" class="sheet">
@@ -59,9 +60,34 @@
       </div>
       <div id="recExtra">
       <p class="muted small">
-        التسجيل بيبدأ بس لما تدوس «ابدأ»، وبينتهي لما تدوس «إيقاف». المسار بيتحفظ على تليفونك بس،
+        التسجيل بيبدأ بس لما تدوس «ابدأ»، وبينتهي لما تدوس «إيقاف». لو نزلت في نص الطريق دوس «إيقاف» واكتب نزلت فين، والجزء ده بيتحفظ. المسار بيتحفظ على تليفونك بس،
         ومش بيتبعت لأي حد. سيب الشاشة مفتوحة والتطبيق قدامك، ودقة الـ GPS من ١٠ لـ ٣٠ متر.
       </p>
+      </div>
+      <div id="tripForm" class="trip-form">
+        <label>وسيلة المواصلات
+          <select id="fVehicle">
+            <option value="">اختار…</option>
+            <option>ميكروباص</option><option>توكتوك</option><option>أتوبيس</option>
+            <option>قطر</option><option>مترو</option><option>ترددي</option><option>تاكسي / أوبر</option><option>أخرى</option>
+          </select>
+        </label>
+        <label>الخط / رقم أو اسم الخط
+          <input id="fLine" type="text" placeholder="مثال: طوخ - بنها" />
+        </label>
+        <label>ركبت منين؟
+          <input id="fFrom" type="text" placeholder="مثال: موقف طوخ" />
+        </label>
+      </div>
+      <div id="endForm" class="trip-form" hidden>
+        <label>نزلت فين؟
+          <input id="fTo" type="text" placeholder="مثال: قليوب" />
+        </label>
+        <div class="row">
+          <button id="saveEnd" class="primary">حفظ المشوار</button>
+          <button id="saveNext" class="chip">حفظ وركبت مواصلة تانية</button>
+          <button id="backEnd" class="chip plain">رجوع للتسجيل</button>
+        </div>
       </div>
       <div class="rec-status">
         <div><span id="recTime">٠٠:٠٠</span><small>المدة</small></div>

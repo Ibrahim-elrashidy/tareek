@@ -6,12 +6,13 @@
   const ar = (s) => String(s).replace(/[0-9]/g, (d) => AR[+d]);
   const KY = 111.2; // km per degree of latitude
   const TRACE_KEY = 'mb_traces_v1';
+  const DRAFT_KEY = 'mb_draft_v1';
   const PRESET_ORIGIN = { lat: 30.064951, lon: 31.244744 };
   const PRESET_DEST = { lat: 29.9696, lon: 31.2693 };
   const CAIRO = { lat: 30.045, lon: 31.24 };
 
-  const state = { pick: 'origin', origin: null, dest: null, sel: 0, matches: [], data: null, metro: null, microOnly: false, metroOn: true };
-  let map, netLayer, metroLayer, selLayer, altLayer, markerLayer, traceLayer, recLine;
+  const state = { rail: null, pick: 'origin', origin: null, dest: null, sel: 0, matches: [], data: null, metro: null, microOnly: false, metroOn: true };
+  let map, userLayer, baseLayer, satLayer, locWatch, locFirst = true, netLayer, metroLayer, selLayer, altLayer, markerLayer, traceLayer, recLine;
   let rec = { active: false, watchId: null, pts: [], t0: 0, timer: null, line: null };
 
   const $ = (id) => document.getElementById(id);
@@ -95,6 +96,24 @@
         score: bo.dist + bd.dist + rideKm * 0.12,
       });
     }
+    for (const t of loadTraces()) {
+      if (!t.pts || t.pts.length < 2) continue;
+      if (state.microOnly && t.vehicle !== 'ميكروباص') continue;
+      const pts = t.pts.map((p) => [p[0], p[1]]);
+      const bo = nearestOnShape(pts, origin);
+      const bd = nearestOnShape(pts, dest);
+      if (bo.pos >= bd.pos || bo.dist > 1.2 || bd.dist > 1.2) continue;
+      const rideKm = bd.pos - bo.pos;
+      if (rideKm < 0.3) continue;
+      out.push({
+        r: { na: t.line || 'مسار مسجّل', ag: 'user', ha: (t.from || '؟') + ' ← ' + (t.to || '؟') },
+        label: 'مسجّل من تسجيلك' + (t.vehicle ? ' · ' + t.vehicle : ''),
+        pts, bo, bd, rideKm,
+        boardStop: t.from || null, dropStop: t.to || null,
+        score: bo.dist + bd.dist + rideKm * 0.12 - 0.5,
+      });
+    }
+    if (!state.microOnly) for (const rm of railMatch(origin, dest)) out.push(rm);
     if (state.metro && state.metroOn) {
       for (const ln of state.metro.lines) {
         const so = nearestStation(ln, origin);
@@ -116,10 +135,79 @@
       }
     }
     out.sort((a, b) => a.score - b.score);
-    state.matches = out.slice(0, 3);
+    state.matches = out.slice(0, 12);
     state.sel = 0;
     drawMatches();
     renderResults();
+  }
+
+  /* ---------- railway (OSM tracks + stations, shortest path along the track) ---------- */
+  function buildRail() {
+    const R = state.rail;
+    if (!R || R.g) return;
+    const idx = new Map(); const nodes = []; const adj = [];
+    const id = (p) => { const k = p[0] + ',' + p[1]; let i = idx.get(k); if (i === undefined) { i = nodes.length; idx.set(k, i); nodes.push(p); adj.push([]); } return i; };
+    for (const w of R.ways) {
+      for (let i = 1; i < w.length; i++) {
+        const a = id(w[i - 1]); const b = id(w[i]);
+        const d = km({ lat: w[i - 1][0], lon: w[i - 1][1] }, { lat: w[i][0], lon: w[i][1] });
+        adj[a].push([b, d]); adj[b].push([a, d]);
+      }
+    }
+    R.g = { nodes, adj };
+    R.snap = R.stations.map((s) => {
+      let best = -1; let bd = 0.6;
+      nodes.forEach((n, i) => { const d = km({ lat: s[1], lon: s[2] }, { lat: n[0], lon: n[1] }); if (d < bd) { bd = d; best = i; } });
+      return best;
+    });
+  }
+
+  function railPath(src, dst) {
+    const { nodes, adj } = state.rail.g;
+    const dist = new Float64Array(nodes.length).fill(Infinity); const prev = new Int32Array(nodes.length).fill(-1);
+    const done = new Uint8Array(nodes.length);
+    dist[src] = 0;
+    const heap = [[0, src]];
+    const push = (x) => { heap.push(x); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => { const t = heap[0]; const l = heap.pop(); if (heap.length) { heap[0] = l; let i = 0; for (;;) { let m = i; const a2 = 2 * i + 1; const b2 = a2 + 1; if (a2 < heap.length && heap[a2][0] < heap[m][0]) m = a2; if (b2 < heap.length && heap[b2][0] < heap[m][0]) m = b2; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return t; };
+    while (heap.length) {
+      const [d, u] = pop();
+      if (done[u]) continue; done[u] = 1;
+      if (u === dst) break;
+      for (const [v, w] of adj[u]) if (d + w < dist[v]) { dist[v] = d + w; prev[v] = u; push([dist[v], v]); }
+    }
+    if (!isFinite(dist[dst])) return null;
+    const pts = []; for (let u = dst; u !== -1; u = prev[u]) pts.push(nodes[u]);
+    return { pts: pts.reverse(), km: dist[dst] };
+  }
+
+  function railMatch(origin, dest) {
+    const R = state.rail;
+    if (!R) return [];
+    buildRail();
+    const near = (q) => R.stations.map((s, i) => ({ i, d: km(q, { lat: s[1], lon: s[2] }) })).filter((x) => x.d < 4 && R.snap[x.i] >= 0).sort((x, y) => x.d - y.d).slice(0, 3);
+    const out = [];
+    let best = null;
+    for (const o of near(origin)) {
+      for (const d of near(dest)) {
+        if (o.i === d.i) continue;
+        const p = railPath(R.snap[o.i], R.snap[d.i]);
+        if (!p || p.km < 2) continue;
+        const sc = o.d + d.d + p.km * 0.05;
+        if (!best || sc < best.score) {
+          const so = R.stations[o.i]; const sd = R.stations[d.i];
+          const stops = R.stations.filter((s) => nearestOnShape(p.pts, { lat: s[1], lon: s[2] }).dist < 0.4).length;
+          best = {
+            metro: true, line: { na: 'قطر (السكة الحديد)', mode: 'قطر', color: '#8b5a2b', rail: true },
+            pts: p.pts, rideKm: p.km, stops,
+            bo: { dist: o.d, lat: so[1], lon: so[2], name: so[0] }, bd: { dist: d.d, lat: sd[1], lon: sd[2], name: sd[0] },
+            score: sc,
+          };
+        }
+      }
+    }
+    if (best) out.push(best);
+    return out;
   }
 
   function drawMatches() {
@@ -170,10 +258,11 @@
           <dt>تنزل عند</dt><dd>محطة ${m.bd.name}، ${fmtWalk(m.bd.dist)}</dd>
           <dt>عدد المحطات</dt><dd>${ar(m.stops)}</dd>
           <dt>مشوار ${m.line.mode || 'المترو'}</dt><dd>${fmtKm(m.rideKm)}</dd>
+          ${m.line.rail ? '<dt>المواعيد</dt><dd><a href="https://www.enr.gov.eg/En/TrainSchedule.aspx" target="_blank" rel="noopener">جدول القطارات على موقع السكة الحديد</a></dd>' : ''}
         </dl>
       </article>` : `
       <article class="result${i === state.sel ? ' sel' : ''}" data-i="${i}">
-        <h3>${ar(i + 1)}. ${m.r.na} <span class="mode">${modeName(m.r.ag)}</span></h3>
+        <h3>${ar(i + 1)}. ${m.r.na} <span class="mode">${m.label || modeName(m.r.ag)}</span></h3>
         <dl class="facts">
           <dt>الاتجاه</dt><dd>${m.r.ha || m.r.hs || ''}</dd>
           <dt>تركب من</dt><dd>${(m.boardStop || 'أقرب نقطة على الخط')}، ${fmtWalk(m.bo.dist)}</dd>
@@ -208,10 +297,14 @@
     // Tile source is swappable without a rebuild: set localStorage mb_tiles
     // (e.g. a MapTiler/Stadia keyed URL) to change the basemap.
     const TILE_URL = localStorage.getItem('mb_tiles') || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-    L.tileLayer(TILE_URL, {
+    baseLayer = L.tileLayer(TILE_URL, {
       maxZoom: 19,
       attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
+    satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19,
+      attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
+    });
     L.control.zoom({ position: 'topleft' }).addTo(map);
     netLayer = L.layerGroup().addTo(map);
     metroLayer = L.layerGroup().addTo(map);
@@ -219,6 +312,8 @@
     selLayer = L.layerGroup().addTo(map);
     markerLayer = L.layerGroup().addTo(map);
     traceLayer = L.layerGroup().addTo(map);
+    map.createPane('userPane').style.zIndex = 650;
+    userLayer = L.layerGroup().addTo(map);
     map.on('click', (e) => setPoint(state.pick, e.latlng));
   }
 
@@ -264,6 +359,8 @@
   }
   function saveTraces(list) { localStorage.setItem(TRACE_KEY, JSON.stringify(list)); }
 
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
   function traceStats(t) {
     let dist = 0;
     for (let i = 1; i < t.pts.length; i++) {
@@ -284,7 +381,7 @@
       const d = new Date(t.pts[0][2]);
       const when = `${ar(d.getDate())}/${ar(d.getMonth() + 1)} ${ar(String(d.getHours()).padStart(2, '0'))}:${ar(String(d.getMinutes()).padStart(2, '0'))}`;
       return `<div class="trace" data-id="${t.id}">
-        <div><b>${when}</b><small>${fmtKm(s.dist)} · ${ar(Math.round(s.dur / 60))} دقيقة · ${ar(t.pts.length)} نقطة</small></div>
+        <div><b>${when}${t.vehicle ? ' · ' + t.vehicle : ''}${t.line ? ' · ' + esc(t.line) : ''}</b>${(t.from || t.to) ? '<small class="meta">' + esc(t.from || '؟') + ' ← ' + esc(t.to || 'مش محدد') + (t.partial ? ' (جزء من مشوار)' : '') + '</small>' : ''}<small>${fmtKm(s.dist)} · ${ar(Math.round(s.dur / 60))} دقيقة · ${ar(t.pts.length)} نقطة</small></div>
         <div class="acts"><button data-act="show">عرض</button><button data-act="del">حذف</button></div>
       </div>`;
     }).join('');
@@ -317,7 +414,10 @@
 
   function startRec() {
     if (!navigator.geolocation) { recMsg('المتصفح مش بيدعم تحديد الموقع'); return; }
-    rec = { active: true, watchId: null, pts: [], t0: Date.now(), timer: null, line: null };
+    const vehicle = $('fVehicle').value;
+    if (!vehicle) { recMsg('اختار وسيلة المواصلات الأول.'); return; }
+    rec = { active: true, watchId: null, pts: [], t0: Date.now(), timer: null, line: null,
+      meta: { vehicle, line: $('fLine').value.trim(), from: $('fFrom').value.trim(), tripId: rec.tripId || ('trip' + Date.now()) } };
     $('startRec').hidden = true;
     $('stopRec').hidden = false;
     $('discardRec').hidden = false;
@@ -346,10 +446,16 @@
     const { latitude: lat, longitude: lon, accuracy } = p.coords;
     rec.pts.push([lat, lon, Date.now(), Math.round(accuracy || 0)]);
     rec.line.addLatLng([lat, lon]);
+    showUser(lat, lon, accuracy);
     if (rec.pts.length === 1) map.setView([lat, lon], 15);
     else map.panTo([lat, lon], { animate: true });
     $('recMsg').textContent = 'بننسجل… دقة الإشارة حوالي ' + ar(Math.round(accuracy || 0)) + ' متر.';
+    if (rec.pts.length % 3 === 0) saveDraft();
     updateRecStats();
+  }
+
+  function saveDraft() {
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ pts: rec.pts, meta: rec.meta })); } catch {}
   }
 
   function onPosErr(e) {
@@ -376,23 +482,54 @@
     if (!rec.active) return;
     navigator.geolocation.clearWatch(rec.watchId);
     clearInterval(rec.timer);
-    const pts = rec.pts.slice();
+    saveDraft();
     rec.active = false;
-    $('startRec').hidden = false;
+    $('recBtn').classList.remove('on');
     $('stopRec').hidden = true;
     $('discardRec').hidden = true;
-    $('recBtn').classList.remove('on');
-    document.querySelector('.sheet').classList.remove('recording');
+    const sh = document.querySelector('.sheet');
+    sh.classList.remove('recording');
+    sh.classList.add('ending');
+    $('endForm').hidden = false;
+    $('startRec').hidden = true;
+    $('fTo').value = '';
     updateSheetH();
-    if (pts.length < 5) {
+    recMsg('');
+  }
+
+  function finishLeg(next) {
+    const pts = rec.pts.slice();
+    const to = $('fTo').value.trim();
+    const sh = document.querySelector('.sheet');
+    sh.classList.remove('ending');
+    $('endForm').hidden = true;
+    $('startRec').hidden = false;
+    try { localStorage.removeItem(DRAFT_KEY); } catch {}
+    if (pts.length < 2) {
       recMsg('المسار قصير جدًا (' + ar(pts.length) + ' نقطة)، مش هينفع نحفظه.');
-      return;
+    } else {
+      const list = loadTraces();
+      list.push({ id: 'tr' + Date.now(), pts, ...rec.meta, to, partial: !!next });
+      saveTraces(list);
+      renderTraces();
+      runMatch();
+      recMsg(next ? 'اتحفظ الجزء ده. اكتب بيانات المواصلة اللي بعدها وادوس ابدأ.' : 'اتحفظ على تليفونك. تقدر تنزّله GeoJSON من تحت.');
     }
-    const list = loadTraces();
-    list.push({ id: 'tr' + Date.now(), pts });
-    saveTraces(list);
-    renderTraces();
-    recMsg('اتحفظ على تليفونك. تقدر تنزّله GeoJSON من تحت.');
+    if (next) { $('fFrom').value = to; $('fLine').value = ''; rec.tripId = rec.meta && rec.meta.tripId; }
+    else { rec.tripId = null; $('fLine').value = ''; $('fFrom').value = ''; $('fVehicle').value = ''; }
+    rec.pts = [];
+    updateSheetH();
+  }
+
+  function recoverDraft() {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+      localStorage.removeItem(DRAFT_KEY);
+      if (!d || !d.pts || d.pts.length < 2) return;
+      const list = loadTraces();
+      list.push({ id: 'tr' + Date.now(), pts: d.pts, ...(d.meta || {}), to: '', partial: true, recovered: true });
+      saveTraces(list);
+    } catch {}
   }
 
   function discardRec() {
@@ -401,6 +538,7 @@
     clearInterval(rec.timer);
     rec.active = false;
     rec.pts = [];
+    try { localStorage.removeItem(DRAFT_KEY); } catch {}
     $('startRec').hidden = false;
     $('stopRec').hidden = true;
     $('discardRec').hidden = true;
@@ -412,6 +550,33 @@
     $('recDist').textContent = '٠ كم';
     $('recPts').textContent = '٠';
     recMsg('اتلغى، مفيش حاجة اتحفظت.');
+  }
+
+  function showUser(lat, lon, acc) {
+    userLayer.clearLayers();
+    if (acc) L.circle([lat, lon], { radius: acc, color: '#1a73e8', weight: 1, fillColor: '#1a73e8', fillOpacity: 0.12, interactive: false, pane: 'userPane' }).addTo(userLayer);
+    L.marker([lat, lon], { icon: L.divIcon({ className: '', html: '<div class="user-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), interactive: false, keyboard: false, pane: 'userPane' }).addTo(userLayer);
+  }
+
+  function locate() {
+    if (!navigator.geolocation) { recMsg('المتصفح مش بيدعم تحديد الموقع'); return; }
+    if (locWatch != null && userLayer.getLayers().length) {
+      const l = userLayer.getLayers().find((x) => x.getLatLng && !x.getRadius);
+      if (l) { map.setView(l.getLatLng(), Math.max(map.getZoom(), 16)); return; }
+    }
+    $('hint').textContent = 'بندور على موقعك…';
+    $('hint').classList.remove('hide');
+    locFirst = true;
+    if (locWatch != null) navigator.geolocation.clearWatch(locWatch);
+    locWatch = navigator.geolocation.watchPosition((p) => {
+      const { latitude: lat, longitude: lon, accuracy } = p.coords;
+      showUser(lat, lon, accuracy);
+      if (locFirst) { locFirst = false; map.setView([lat, lon], 16); $('hint').classList.add('hide'); }
+    }, (e) => {
+      $('hint').textContent = e.code === 1 ? 'لازم تسمح للمتصفح باستخدام موقعك' : 'مش لاقي إشارة موقع دلوقتي';
+      $('hint').classList.remove('hide');
+      locWatch = null;
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
   }
 
   function recMsg(t) { $('recMsg').textContent = t; }
@@ -427,7 +592,7 @@
       type: 'FeatureCollection',
       features: list.map((t) => ({
         type: 'Feature',
-        properties: { id: t.id, points: t.pts.length, started: new Date(t.pts[0][2]).toISOString(), source: 'tareek-recorder' },
+        properties: { id: t.id, points: t.pts.length, started: new Date(t.pts[0][2]).toISOString(), source: 'tareek-recorder', vehicle: t.vehicle || null, line: t.line || null, from: t.from || null, to: t.to || null, partial: !!t.partial, trip: t.tripId || null },
         geometry: { type: 'LineString', coordinates: t.pts.map((p) => [p[1], p[0]]) },
       })),
     };
@@ -450,17 +615,16 @@
       selLayer.clearLayers(); altLayer.clearLayers(); markerLayer.clearLayers();
       renderResults();
     });
-    $('locBtn').addEventListener('click', () => {
-      navigator.geolocation.getCurrentPosition((p) => {
-        const latlng = { lat: p.coords.latitude, lng: p.coords.longitude };
-        map.setView([latlng.lat, latlng.lng], 15);
-        setPoint('origin', latlng);
-      }, () => recMsg('متعذر تحديد موقعك.'), { enableHighAccuracy: true, timeout: 10000 });
+    $('locBtn').addEventListener('click', locate);
+    $('layerBtn').addEventListener('click', () => {
+      const sat = !map.hasLayer(satLayer);
+      if (sat) { map.addLayer(satLayer); map.removeLayer(baseLayer); } else { map.addLayer(baseLayer); map.removeLayer(satLayer); }
+      $('layerBtn').classList.toggle('sat', sat);
     });
     $('recBtn').addEventListener('click', () => {
       $('recPane').hidden = false;
       $('resultPane').hidden = true;
-      document.querySelector('.sheet').style.setProperty('--sheetH', '320px');
+      updateSheetH();
     });
     $('sheetHandle').addEventListener('click', closeRec);
     $('closeRec').addEventListener('click', closeRec);
@@ -479,6 +643,9 @@
     $('startRec').addEventListener('click', startRec);
     $('stopRec').addEventListener('click', stopRec);
     $('discardRec').addEventListener('click', discardRec);
+    $('saveEnd').addEventListener('click', () => finishLeg(false));
+    $('saveNext').addEventListener('click', () => finishLeg(true));
+    $('backEnd').addEventListener('click', () => { /* resume not supported: save as is */ finishLeg(false); });
     $('exportAll').addEventListener('click', exportGeoJson);
   }
 
@@ -502,16 +669,18 @@
   }
 
   async function init() {
-    const [routes, metro] = await Promise.all([
+    const [routes, metro, rail] = await Promise.all([
       fetch('data/routes.json').then((r) => r.json()),
       fetch('data/metro.json').then((r) => r.json()).catch(() => null),
+      fetch('data/rail.json').then((r) => r.json()).catch(() => null),
     ]);
+    state.rail = rail;
     state.data = routes;
     state.metro = metro;
     setupMap();
-    drawNetwork();
     drawMetro();
     bindUi();
+    recoverDraft();
     renderTraces();
     registerSw();
     updateSheetH();

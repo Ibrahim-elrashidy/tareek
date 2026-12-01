@@ -97,3 +97,35 @@ body{
 #resultPane .chip{padding:6px 9px; font-size:11.5px}
 #resultPane .row::-webkit-scrollbar{display:none}
 #resultPane .chip{flex:0 0 auto}
+
+/* record button: obvious red record icon + label */
+.round.rec{width:58px;height:58px;border-radius:50%;background:#fff;color:var(--danger);border:3px solid var(--danger);flex-direction:column;gap:0;padding:0;display:flex;align-items:center;justify-content:center}
+.round.rec .rec-dot{width:20px;height:20px;border-radius:50%;background:var(--danger);display:block}
+.round.rec small{font-size:10px;font-weight:700;line-height:1.2;margin-top:1px}
+.round.rec.on{background:var(--danger);color:#fff}
+.round.rec.on .rec-dot{background:#fff;border-radius:4px;width:16px;height:16px;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.35}}
+.round svg{display:block}
+.round.sat{background:var(--teal);color:#fff}
+.user-dot{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px rgba(26,115,232,.35),0 2px 6px rgba(0,0,0,.4)}
+.trip-form{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+.trip-form label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ink2)}
+.trip-form input,.trip-form select{font:inherit;font-size:14px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+.sheet.recording #tripForm{display:none}
+.sheet.ending{max-height:46vh}
+.sheet.ending .rec-status,.sheet.ending #recStatusRow{display:none}
+.trace small.meta{color:var(--ink);font-size:12px;margin-bottom:2px}
+
+#recExtra{display:none}
+.trip-form{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;margin:4px 0}
+.trip-form label:first-child{grid-column:1/3}
+.trip-form input,.trip-form select{padding:7px 9px;font-size:13px}
+#endForm{grid-template-columns:1fr}
+#endForm label:first-child{grid-column:auto}
+#recPane{padding-bottom:2px}
+.rec-head{position:sticky;top:0;background:#fff}
+.sheet{max-height:50vh}
+
+[hidden]{display:none!important}
+.sheet{overflow-x:hidden}
+.trip-form input,.trip-form select{min-width:0;width:100%}
