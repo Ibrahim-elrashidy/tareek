@@ -139,7 +139,7 @@
 
   function runMatch() {
     const { origin, dest } = state;
-    if (!origin || !dest) { state.matches = []; renderResults(); return; }
+    if (!origin || !dest) { state.matches = []; drawMatches(); renderResults(); return; }
     const out = [];
     for (const r of state.data.routes) {
       if (!r.pts || r.pts.length < 2) continue;
@@ -296,8 +296,6 @@
         L.polyline(latlngs, { color: '#9ec4b8', weight: 3.5, opacity: 0.85 }).addTo(altLayer);
       }
     });
-    L.circleMarker([state.origin.lat, state.origin.lon], { radius: 9, color: '#fff', weight: 3, fillColor: '#4f8f7f', fillOpacity: 1 }).addTo(markerLayer).bindTooltip('من هنا');
-    if (state.dest) L.circleMarker([state.dest.lat, state.dest.lon], { radius: 9, color: '#fff', weight: 3, fillColor: '#d94a4a', fillOpacity: 1 }).addTo(markerLayer).bindTooltip('لحد هنا');
   }
 
   function renderResults() {
@@ -373,9 +371,6 @@
       box.querySelectorAll('.place').forEach((el) => el.addEventListener('click', () => {
         const x = res[+el.dataset.i];
         const kind = state.pick;
-        if (!searchLayer) searchLayer = L.layerGroup().addTo(map);
-        searchLayer.clearLayers();
-        L.circleMarker([x.lat, x.lon], { radius: 9, color: '#fff', weight: 3, fillColor: kind === 'origin' ? '#4f8f7f' : '#d94a4a', fillOpacity: 1 }).addTo(searchLayer).bindTooltip(x.name, { permanent: true, direction: 'top' });
         map.setView([x.lat, x.lon], Math.max(map.getZoom(), 15));
         setPoint(kind, { lat: x.lat, lng: x.lon });
         box.innerHTML = '<p class="muted small">تم تحديد ' + (kind === 'origin' ? 'البداية' : 'النزول') + ': ' + esc(x.name) + '</p>';
@@ -385,6 +380,31 @@
     }
   }
 
+  /* ---------- start / drop-off pins: drawn at once, draggable ---------- */
+  let pinLayer;
+  const pinMk = {};
+  function pinIcon(kind) {
+    return L.divIcon({ className: 'pin-wrap', html: '<span class="pin ' + kind + '"><i>' + (kind === 'origin' ? 'من' : 'إلى') + '</i></span>', iconSize: [34, 44], iconAnchor: [17, 42] });
+  }
+  function renderPins() {
+    if (!pinLayer) pinLayer = L.layerGroup().addTo(map);
+    ['origin', 'dest'].forEach((kind) => {
+      const p = kind === 'origin' ? state.origin : state.dest;
+      if (!p) { if (pinMk[kind]) { pinLayer.removeLayer(pinMk[kind]); pinMk[kind] = null; } return; }
+      if (!pinMk[kind]) {
+        const mk = L.marker([p.lat, p.lon], { draggable: true, icon: pinIcon(kind), zIndexOffset: 1000 }).addTo(pinLayer);
+        mk.on('dragend', () => {
+          const ll = mk.getLatLng();
+          state[kind] = { lat: ll.lat, lon: ll.lng };
+          runMatch();
+        });
+        pinMk[kind] = mk;
+      } else {
+        pinMk[kind].setLatLng([p.lat, p.lon]);
+      }
+    });
+  }
+
   function setPoint(kind, latlng) {
     const p = { lat: latlng.lat, lon: latlng.lng };
     if (kind === 'origin') { state.origin = p; state.pick = 'dest'; }
@@ -392,6 +412,7 @@
     $('pickOrigin').classList.toggle('active', state.pick === 'origin');
     $('pickDest').classList.toggle('active', state.pick === 'dest');
     $('hint').classList.add('hide');
+    renderPins();
     runMatch();
   }
 
@@ -955,6 +976,7 @@
       $('pickOrigin').classList.add('active'); $('pickDest').classList.remove('active');
       selLayer.clearLayers(); altLayer.clearLayers(); markerLayer.clearLayers();
       if (searchLayer) searchLayer.clearLayers();
+      renderPins();
       $('searchRes').innerHTML = ''; $('searchQ').value = '';
       renderResults();
     });
