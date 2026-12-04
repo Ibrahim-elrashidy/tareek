@@ -137,3 +137,9 @@ body{
 .sheet.recording #recPrivacy{display:none}
 
 .variant-note{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:#fff4de;color:#7a4b00;font-size:13px;line-height:1.5}
+
+.wp{background:none;border:none}
+.wp span{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:#7a3fb0;color:#fff;font-weight:700;font-size:13px;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+#drawBtn.on{background:#7a3fb0;color:#fff}
+label.inline{display:flex;align-items:center;gap:8px;flex-direction:row}
+label.inline{display:block!important;white-space:normal}label.inline input{width:auto;margin-inline-end:8px}

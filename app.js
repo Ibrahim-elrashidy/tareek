@@ -376,7 +376,7 @@
     traceLayer = L.layerGroup().addTo(map);
     map.createPane('userPane').style.zIndex = 650;
     userLayer = L.layerGroup().addTo(map);
-    map.on('click', (e) => setPoint(state.pick, e.latlng));
+    map.on('click', (e) => { if (draw.on) addWaypoint(e.latlng); else setPoint(state.pick, e.latlng); });
   }
 
   // Metro lines (OSM route geometry) drawn on top of the bus network.
@@ -492,7 +492,7 @@
     if (!t) return;
     if (!navigator.onLine) { recMsg('مفيش إنترنت دلوقتي. جرّب تاني لما يرجع.'); return; }
     const pts = simplify(t.pts, 0.015).map((p) => [+p[1].toFixed(5), +p[0].toFixed(5)]);
-    const payload = JSON.stringify({ v: 1, vehicle: t.vehicle || '', line: t.line || '', from: t.from || '', to: t.to || '', partial: !!t.partial, trip: t.tripId || '', t: new Date(t.pts[0][2]).toISOString().slice(0, 10), c: pts });
+    const payload = JSON.stringify({ v: 1, vehicle: t.vehicle || '', line: t.line || '', from: t.from || '', to: t.to || '', partial: !!t.partial, trip: t.tripId || '', drawn: !!t.drawn, t: new Date(t.pts[0][2]).toISOString().slice(0, 10), c: pts });
     recMsg('بنرفع…');
     try {
       const r = await fetch('https://api.web3forms.com/submit', {
@@ -526,6 +526,124 @@
     traceLayer.clearLayers();
     const line = L.polyline(t.pts.map((p) => [p[0], p[1]]), { color: '#2f6f8f', weight: 4 }).addTo(traceLayer);
     map.fitBounds(line.getBounds(), { padding: [30, 30] });
+  }
+
+  /* ---------- draw a line by tapping points; segments snap to roads ---------- */
+  const ROUTER = 'https://routing.openstreetmap.de/routed-car/route/v1/driving/';
+  const draw = { on: false, wps: [], segs: [], markers: [], line: null, layer: null };
+  const dmsg = (t) => { $('dMsg').textContent = t; };
+
+  async function snapSegment(a, b) {
+    const straight = [[a.lat, a.lng], [b.lat, b.lng]];
+    if (!$('dSnap').checked || !navigator.onLine) return { pts: straight, snapped: false };
+    try {
+      const url = ROUTER + a.lng.toFixed(6) + ',' + a.lat.toFixed(6) + ';' + b.lng.toFixed(6) + ',' + b.lat.toFixed(6) + '?overview=full&geometries=geojson';
+      const ctl = new AbortController();
+      const to = setTimeout(() => ctl.abort(), 8000);
+      const r = await fetch(url, { signal: ctl.signal });
+      clearTimeout(to);
+      const j = await r.json();
+      if (j.code !== 'Ok' || !j.routes || !j.routes[0]) throw new Error('no route');
+      return { pts: j.routes[0].geometry.coordinates.map((c) => [c[1], c[0]]), snapped: true };
+    } catch (e) {
+      return { pts: straight, snapped: false };
+    }
+  }
+
+  function drawStats() {
+    let d = 0;
+    const all = draw.segs.flatMap((s) => (s ? s.pts : []));
+    for (let i = 1; i < all.length; i++) d += km({ lat: all[i][0], lon: all[i][1] }, { lat: all[i - 1][0], lon: all[i - 1][1] });
+    $('dPts').textContent = ar(draw.wps.length);
+    $('dDist').textContent = fmtKm(d);
+  }
+
+  function redrawDraw() {
+    const all = [];
+    draw.segs.forEach((s) => { if (s) all.push(...s.pts); });
+    if (draw.line) draw.line.setLatLngs(all);
+    drawStats();
+  }
+
+  async function fixSeg(i) { // segment i joins waypoint i and i+1
+    if (i < 0 || i >= draw.wps.length - 1) return;
+    const seg = await snapSegment(draw.wps[i], draw.wps[i + 1]);
+    if (!draw.on) return;
+    draw.segs[i] = seg;
+    if (!seg.snapped && $('dSnap').checked) dmsg('معرفتش أوصّل الجزء ده على طريق (مفيش إنترنت أو طريق مش معروف)، رسمته خط مستقيم. تقدر تمسح النقطة وتجرب تاني.');
+    else dmsg('');
+    redrawDraw();
+  }
+
+  function addWaypoint(latlng) {
+    const idx = draw.wps.length;
+    draw.wps.push({ lat: latlng.lat, lng: latlng.lng });
+    const mk = L.marker(latlng, {
+      draggable: true,
+      icon: L.divIcon({ className: 'wp', html: '<span>' + ar(idx + 1) + '</span>', iconSize: [30, 30] }),
+    }).addTo(draw.layer);
+    mk.on('dragend', () => {
+      const i = draw.markers.indexOf(mk);
+      const ll = mk.getLatLng();
+      draw.wps[i] = { lat: ll.lat, lng: ll.lng };
+      fixSeg(i - 1); fixSeg(i);
+    });
+    draw.markers.push(mk);
+    draw.segs.push(null);
+    if (idx > 0) fixSeg(idx - 1);
+    drawStats();
+  }
+
+  function undoWaypoint() {
+    if (!draw.wps.length) return;
+    draw.wps.pop();
+    draw.layer.removeLayer(draw.markers.pop());
+    draw.segs.pop();
+    if (draw.segs.length) draw.segs[draw.segs.length - 1] = null;
+    redrawDraw();
+  }
+
+  function startDraw() {
+    draw.on = true;
+    draw.wps = []; draw.segs = []; draw.markers = [];
+    if (!draw.layer) draw.layer = L.layerGroup().addTo(map);
+    draw.layer.clearLayers();
+    draw.line = L.polyline([], { color: '#7a3fb0', weight: 5, opacity: 0.9 }).addTo(draw.layer);
+    $('drawPane').hidden = false; $('resultPane').hidden = true; $('recPane').hidden = true;
+    $('drawBtn').classList.add('on');
+    $('hint').classList.add('hide');
+    dmsg(''); drawStats(); updateSheetH();
+  }
+
+  function endDraw() {
+    draw.on = false;
+    if (draw.layer) draw.layer.clearLayers();
+    draw.wps = []; draw.segs = []; draw.markers = [];
+    $('drawPane').hidden = true; $('resultPane').hidden = false;
+    $('drawBtn').classList.remove('on');
+    updateSheetH();
+  }
+
+  function saveDraw() {
+    const pts = [];
+    draw.segs.forEach((s) => { if (s) s.pts.forEach((p) => { const l = pts[pts.length - 1]; if (!l || l[0] !== p[0] || l[1] !== p[1]) pts.push(p); }); });
+    if (draw.wps.length < 2 || pts.length < 2) { dmsg('حط نقطتين على الأقل.'); return; }
+    if (!$('dVehicle').value || !$('dLine').value.trim()) { dmsg('اختار وسيلة المواصلات واكتب اسم الخط.'); return; }
+    const now = Date.now();
+    const list = loadTraces();
+    list.push({
+      id: 'tr' + now, drawn: true, vehicle: $('dVehicle').value, line: $('dLine').value.trim(),
+      from: $('dFrom').value.trim(), to: $('dTo').value.trim(),
+      pts: pts.map((p, i) => [p[0], p[1], now + i, 0]),
+    });
+    saveTraces(list);
+    ['dLine', 'dFrom', 'dTo'].forEach((k) => { $(k).value = ''; });
+    $('dVehicle').value = '';
+    renderTraces();
+    runMatch();
+    endDraw();
+    $('recPane').hidden = false; $('resultPane').hidden = true; updateSheetH();
+    recMsg('اتحفظ الخط على تليفونك بس. لو عايز تشاركه دوس «رفع» تحت.');
   }
 
   function closeRec() {
@@ -772,11 +890,17 @@
       $('layerBtn').classList.toggle('sat', sat);
     });
     $('recBtn').addEventListener('click', () => {
+      if (draw.on) endDraw();
       $('recPane').hidden = false;
       $('resultPane').hidden = true;
       updateSheetH();
     });
-    $('sheetHandle').addEventListener('click', closeRec);
+    $('drawBtn').addEventListener('click', () => { if (rec.active) return; if (draw.on) endDraw(); else startDraw(); });
+    $('dUndo').addEventListener('click', undoWaypoint);
+    $('dSave').addEventListener('click', saveDraw);
+    $('dCancel').addEventListener('click', endDraw);
+    $('closeDraw').addEventListener('click', endDraw);
+    $('sheetHandle').addEventListener('click', () => { if (draw.on) endDraw(); else closeRec(); });
     $('closeRec').addEventListener('click', closeRec);
     $('microOnly').addEventListener('click', () => {
       state.microOnly = !state.microOnly;
