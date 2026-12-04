@@ -76,6 +76,69 @@
     return (m && m.ar) || ag;
   }
 
+  /* ---------- two paths for the same line (route variants) ---------- */
+  // Two recorded traces are variants of one line when they carry the same line name and vehicle.
+  function traceKey(t) {
+    const nm = String(t.line || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!nm) return null;
+    return nm + '|' + String(t.vehicle || '').trim();
+  }
+  function allTraces() { return loadTraces().concat(state.community || []); }
+
+  // Samples points along the rider's part of a path (from board to drop-off).
+  function samplePart(pts, p0, p1) {
+    const out = [];
+    let cum = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const seg = km({ lat: pts[i][0], lon: pts[i][1] }, { lat: pts[i + 1][0], lon: pts[i + 1][1] });
+      const n = Math.max(1, Math.ceil(seg / 0.1));
+      for (let k = 0; k < n; k++) {
+        const pos = cum + (seg * k) / n;
+        if (pos >= p0 && pos <= p1) {
+          const f = k / n;
+          out.push({ lat: pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, lon: pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f });
+        }
+      }
+      cum += seg;
+    }
+    return out;
+  }
+
+  // Keeps one result per line. If the rider's part of the trip differs between
+  // the variants it adds a note and keeps the other path for drawing; if the
+  // part is shared by all variants the rider is told nothing about it.
+  function mergeVariants(out) {
+    const SAME_M = 0.15; // km: within 150 m counts as the same road
+    const groups = new Map();
+    for (const m of out) {
+      if (!m.traceKey) continue;
+      if (!groups.has(m.traceKey)) groups.set(m.traceKey, []);
+      groups.get(m.traceKey).push(m);
+    }
+    const drop = new Set();
+    for (const [key, list] of groups) {
+      list.sort((x, y) => x.score - y.score);
+      const main = list[0];
+      const others = allTraces().filter((t) => t !== main.trace && traceKey(t) === key && t.pts && t.pts.length > 1);
+      const alts = [];
+      for (const t of others) {
+        const pts = t.pts.map((p) => [p[0], p[1]]);
+        const bo = nearestOnShape(pts, { lat: main.bo.lat, lon: main.bo.lon });
+        const bd = nearestOnShape(pts, { lat: main.bd.lat, lon: main.bd.lon });
+        const off = bo.dist > SAME_M * 3 || bd.dist > SAME_M * 3; // other path does not pass the rider's stop
+        if (!off && bo.pos >= bd.pos) continue; // other path runs the other way
+        if (off) { alts.push({ pts, from: t.from, to: t.to }); continue; }
+        const part = samplePart(main.pts, main.bo.pos, main.bd.pos);
+        let far = 0;
+        for (const q of part) if (nearestOnShape(pts, q).dist > SAME_M) far++;
+        if (far / Math.max(1, part.length) > 0.1) alts.push({ pts, from: t.from, to: t.to });
+      }
+      if (alts.length) { main.variants = alts; main.diverge = true; }
+      list.slice(1).forEach((x) => drop.add(x));
+    }
+    for (let i = out.length - 1; i >= 0; i--) if (drop.has(out[i])) out.splice(i, 1);
+  }
+
   function runMatch() {
     const { origin, dest } = state;
     if (!origin || !dest) { state.matches = []; renderResults(); return; }
@@ -107,12 +170,14 @@
       if (rideKm < 0.3) continue;
       out.push({
         r: { na: t.line || 'مسار مسجّل', ag: 'user', ha: (t.from || '؟') + ' ← ' + (t.to || '؟') },
+        trace: t, traceKey: traceKey(t),
         label: (t.community ? 'مسار من مستخدم' : 'مسجّل من تسجيلك') + (t.vehicle ? ' · ' + t.vehicle : ''),
         pts, bo, bd, rideKm,
         boardStop: t.from || null, dropStop: t.to || null,
         score: bo.dist + bd.dist + rideKm * 0.12 - 0.5,
       });
     }
+    mergeVariants(out);
     if (!state.microOnly) for (const rm of railMatch(origin, dest)) out.push(rm);
     if (state.metro && state.metroOn) {
       for (const ln of state.metro.lines) {
@@ -224,6 +289,7 @@
       }
       if (i === state.sel) {
         L.polyline(latlngs, { color: '#4f8f7f', weight: 5, opacity: 0.95 }).addTo(selLayer);
+        (m.variants || []).forEach((v) => L.polyline(v.pts, { color: '#e0952f', weight: 4, opacity: 0.9, dashArray: '2 8' }).addTo(selLayer));
         L.polyline([[state.origin.lat, state.origin.lon], [m.bo.lat, m.bo.lon]], { color: '#251f21', weight: 2, dashArray: '6 5' }).addTo(selLayer);
         if (state.dest) L.polyline([[m.bd.lat, m.bd.lon], [state.dest.lat, state.dest.lon]], { color: '#251f21', weight: 2, dashArray: '6 5' }).addTo(selLayer);
         L.circleMarker([m.bo.lat, m.bo.lon], { radius: 7, color: '#4f8f7f', weight: 3, fillColor: '#fff', fillOpacity: 1 }).addTo(selLayer).bindTooltip('ركوب');
@@ -264,7 +330,7 @@
           <dt>تركب من</dt><dd>${(m.boardStop || 'أقرب نقطة على الخط')}، ${fmtWalk(m.bo.dist)}</dd>
           <dt>تنزل عند</dt><dd>${(m.dropStop || 'أقرب نقطة على الخط')}، ${fmtWalk(m.bd.dist)}</dd>
           <dt>مشوار العربية</dt><dd>${fmtKm(m.rideKm)}</dd>
-        </dl>
+        </dl>${m.diverge ? '<p class="variant-note">⚠️ السواق ممكن يمشي من طريقين مختلفين في الجزء بتاعك من الخط، والطريق التاني متعلّم بخط متقطع على الخريطة.</p>' : ''}
       </article>`)).join('');
     box.querySelectorAll('.result').forEach((el) => {
       el.addEventListener('click', () => {

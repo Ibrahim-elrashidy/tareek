@@ -135,3 +135,5 @@ body{
 .img.logo,img.logo{object-fit:cover;background:none}
 
 .sheet.recording #recPrivacy{display:none}
+
+.variant-note{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:#fff4de;color:#7a4b00;font-size:13px;line-height:1.5}
