@@ -7,8 +7,6 @@
   const KY = 111.2; // km per degree of latitude
   const TRACE_KEY = 'mb_traces_v1';
   const DRAFT_KEY = 'mb_draft_v1';
-  const PRESET_ORIGIN = { lat: 30.064951, lon: 31.244744 };
-  const PRESET_DEST = { lat: 29.9696, lon: 31.2693 };
   const CAIRO = { lat: 30.045, lon: 31.24 };
 
   const state = { rail: null, pick: 'origin', origin: null, dest: null, sel: 0, matches: [], data: null, metro: null, microOnly: false, metroOn: true };
@@ -961,13 +959,9 @@
     renderTraces();
     registerSw();
     updateSheetH();
-    state.origin = PRESET_ORIGIN;
-    state.dest = PRESET_DEST;
     state.pick = 'origin';
     runMatch();
-    const m = state.matches[0];
-    if (m) map.fitBounds(L.latLngBounds(m.pts.map((p) => [p[0], p[1]])), { padding: [24, 24] });
-    else map.setView([CAIRO.lat, CAIRO.lon], 12);
+    map.setView([CAIRO.lat, CAIRO.lon], 12);
   }
 
   window.__mb = { state, map: () => map, startRec, stopRec, loadTraces, runMatch, drawMetro };
