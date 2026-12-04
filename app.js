@@ -381,7 +381,8 @@
   function drawMetro() {
     if (!metroLayer || !state.metro) return;
     metroLayer.clearLayers();
-    if (!state.metroOn) return;
+    stationPts = [];
+    if (!state.metroOn) { if (labelLayer) labelLayer.clearLayers(); return; }
     for (const ln of state.metro.lines) {
       L.polyline(ln.pts.map((p) => [p[0], p[1]]), {
         color: ln.color, weight: ln.approx ? 4 : 5, opacity: 0.92, lineCap: 'round',
@@ -390,7 +391,36 @@
       for (const st of ln.stations) {
         L.circleMarker([st.lat, st.lon], { radius: 3.2, color: ln.color, weight: 2, fillColor: '#fff', fillOpacity: 1 })
           .addTo(metroLayer).bindTooltip(st.name);
+        stationPts.push({ name: st.name, lat: st.lat, lon: st.lon, prio: ln.mode === 'مترو' ? 0 : 1 });
       }
+    }
+    updateStationLabels();
+  }
+
+  /* Station names written on the map (touch screens have no hover). Names that would overlap are skipped. */
+  let stationPts = [];
+  let labelLayer;
+  const shortName = (n) => String(n).replace(/^محطة (مترو )?/, '').replace(/^مترو /, '');
+  function updateStationLabels() {
+    if (!map) return;
+    if (!labelLayer) labelLayer = L.layerGroup().addTo(map);
+    labelLayer.clearLayers();
+    if (!state.metroOn || map.getZoom() < 12) return;
+    const taken = [];
+    const seen = [];
+    const size = map.getSize();
+    const list = stationPts.slice().sort((x, y) => x.prio - y.prio);
+    for (const s of list) {
+      const p = map.latLngToContainerPoint([s.lat, s.lon]);
+      if (p.x < -20 || p.y < -20 || p.x > size.x + 20 || p.y > size.y + 20) continue;
+      if (seen.some((q) => Math.abs(q.x - p.x) < 8 && Math.abs(q.y - p.y) < 8)) continue; // interchange: one label
+      seen.push(p);
+      const name = shortName(s.name);
+      const w = name.length * 6.5 + 10;
+      const box = { x1: p.x + 6, x2: p.x + 6 + w, y1: p.y - 8, y2: p.y + 8 };
+      if (taken.some((b) => box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1)) continue;
+      taken.push(box);
+      L.marker([s.lat, s.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'st-label', html: '<span>' + esc(name) + '</span>', iconSize: [0, 0] }) }).addTo(labelLayer);
     }
   }
 
@@ -960,6 +990,7 @@
     state.metro = metro;
     setupMap();
     drawMetro();
+    map.on('zoomend moveend', updateStationLabels);
     bindUi();
     recoverDraft();
     renderTraces();

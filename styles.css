@@ -143,3 +143,6 @@ body{
 #drawBtn.on{background:#7a3fb0;color:#fff}
 label.inline{display:flex;align-items:center;gap:8px;flex-direction:row}
 label.inline{display:block!important;white-space:normal}label.inline input{width:auto;margin-inline-end:8px}
+
+.st-label{background:none;border:none}
+.st-label span{position:absolute;left:7px;top:-8px;white-space:nowrap;font-size:11px;font-weight:700;color:#222;line-height:16px;text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff,0 0 3px #fff;pointer-events:none}
