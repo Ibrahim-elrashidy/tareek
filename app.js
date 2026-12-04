@@ -924,7 +924,13 @@
 
   function registerSw() {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('sw.js').catch(() => {});
+      const hadSw = !!navigator.serviceWorker.controller;
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        // a new version took over: reload once so it shows without the user doing anything
+        if (hadSw && !reloaded && !rec.active && !draw.on) { reloaded = true; location.reload(); }
+      });
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
     }
     let deferred = null;
     window.addEventListener('beforeinstallprompt', (e) => {

@@ -1,5 +1,5 @@
 /* طريقك service worker: app shell offline + آخر البلاطات اللي شفتها */
-const VERSION = 'tr-v9';
+const VERSION = 'tr-v10';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'data/routes.json', 'data/metro.json', 'data/rail.json', 'data/community.json',
@@ -9,7 +9,8 @@ const TILE_CACHE = 'tr-tiles-v1';
 const TILE_LIMIT = 400;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache:'reload' skips the browser HTTP cache (GitHub Pages sends max-age=600), so a new version never installs old files
+  e.waitUntil(caches.open(VERSION).then((c) => Promise.all(SHELL.map((u) => fetch(new Request(u, { cache: 'reload' })).then((r) => { if (r.ok) return c.put(u, r); })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -47,11 +48,12 @@ self.addEventListener('fetch', (e) => {
   }
 
   if (url.origin === location.origin) {
+    // network first: a new version shows up on the next open; the cache is only the offline fallback
     e.respondWith(
-      caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
-        if (res.ok) caches.open(VERSION).then((c) => c.put(e.request, res.clone()));
+      fetch(e.request, { cache: 'no-cache' }).then((res) => {
+        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
         return res;
-      }).catch(() => caches.match('index.html'))),
+      }).catch(() => caches.match(e.request).then((hit) => hit || caches.match('index.html'))),
     );
   }
 });
