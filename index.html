@@ -43,6 +43,11 @@
     <div id="sheetHandle" class="handle"><span></span></div>
 
     <div id="resultPane">
+      <form id="searchForm" class="search" autocomplete="off">
+        <input id="searchQ" type="search" enterkeyhint="search" placeholder="ابحث عن مكان بالاسم (مثال: عرب المعادي)" aria-label="ابحث عن مكان" />
+        <button id="searchGo" class="primary" type="submit">بحث</button>
+      </form>
+      <div id="searchRes"></div>
       <div class="row">
         <button id="pickOrigin" class="chip active">مكان البداية</button>
         <button id="pickDest" class="chip">مكان النزول</button>

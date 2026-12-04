@@ -341,6 +341,50 @@
     });
   }
 
+  /* ---------- place search (Photon / OpenStreetMap data), sets the active start or drop-off ---------- */
+  let searchLayer;
+  async function searchPlaces(q) {
+    const c = map.getCenter();
+    const url = 'https://photon.komoot.io/api/?limit=10&lat=' + c.lat.toFixed(3) + '&lon=' + c.lng.toFixed(3) +
+      '&bbox=24.6,21.9,36.9,31.8&q=' + encodeURIComponent(q);
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), 8000);
+    const r = await fetch(url, { signal: ctl.signal });
+    clearTimeout(to);
+    const j = await r.json();
+    return (j.features || []).filter((f) => !f.properties.countrycode || f.properties.countrycode === 'EG').slice(0, 6).map((f) => {
+      const p = f.properties;
+      const name = p.name || p.street || p.district || p.city || '';
+      const sub = [p.street && p.street !== name ? p.street : '', p.district, p.city || p.state].filter(Boolean).join('، ');
+      return { name, sub, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
+    }).filter((x) => x.name).sort((x, y) => (/[\u0600-\u06FF]/.test(y.name) ? 1 : 0) - (/[\u0600-\u06FF]/.test(x.name) ? 1 : 0));
+  }
+
+  async function doSearch(q) {
+    const box = $('searchRes');
+    q = q.trim();
+    if (q.length < 2) { box.innerHTML = ''; return; }
+    if (!navigator.onLine) { box.innerHTML = '<p class="muted small">محتاج إنترنت عشان البحث بالاسم. تقدر تدوس على الخريطة.</p>'; return; }
+    box.innerHTML = '<p class="muted small">بندور…</p>';
+    try {
+      const res = await searchPlaces(q);
+      if (!res.length) { box.innerHTML = '<p class="muted small">مالقيتش المكان ده. جرّب اسم تاني أو دوس على الخريطة.</p>'; return; }
+      box.innerHTML = res.map((x, i) => `<button type="button" class="place" data-i="${i}"><b>${esc(x.name)}</b>${x.sub ? '<small>' + esc(x.sub) + '</small>' : ''}</button>`).join('');
+      box.querySelectorAll('.place').forEach((el) => el.addEventListener('click', () => {
+        const x = res[+el.dataset.i];
+        const kind = state.pick;
+        if (!searchLayer) searchLayer = L.layerGroup().addTo(map);
+        searchLayer.clearLayers();
+        L.circleMarker([x.lat, x.lon], { radius: 9, color: '#fff', weight: 3, fillColor: kind === 'origin' ? '#4f8f7f' : '#d94a4a', fillOpacity: 1 }).addTo(searchLayer).bindTooltip(x.name, { permanent: true, direction: 'top' });
+        map.setView([x.lat, x.lon], Math.max(map.getZoom(), 15));
+        setPoint(kind, { lat: x.lat, lng: x.lon });
+        box.innerHTML = '<p class="muted small">تم تحديد ' + (kind === 'origin' ? 'البداية' : 'النزول') + ': ' + esc(x.name) + '</p>';
+      }));
+    } catch (e) {
+      box.innerHTML = '<p class="muted small">البحث مش شغال دلوقتي. دوس على الخريطة بدل كده.</p>';
+    }
+  }
+
   function setPoint(kind, latlng) {
     const p = { lat: latlng.lat, lon: latlng.lng };
     if (kind === 'origin') { state.origin = p; state.pick = 'dest'; }
@@ -903,12 +947,15 @@
   /* ---------- ui wiring ---------- */
 
   function bindUi() {
+    $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); doSearch($('searchQ').value); });
     $('pickOrigin').addEventListener('click', () => { state.pick = 'origin'; $('pickOrigin').classList.add('active'); $('pickDest').classList.remove('active'); });
     $('pickDest').addEventListener('click', () => { state.pick = 'dest'; $('pickDest').classList.add('active'); $('pickOrigin').classList.remove('active'); });
     $('resetBtn').addEventListener('click', () => {
       state.origin = null; state.dest = null; state.pick = 'origin'; state.matches = [];
       $('pickOrigin').classList.add('active'); $('pickDest').classList.remove('active');
       selLayer.clearLayers(); altLayer.clearLayers(); markerLayer.clearLayers();
+      if (searchLayer) searchLayer.clearLayers();
+      $('searchRes').innerHTML = ''; $('searchQ').value = '';
       renderResults();
     });
     $('locBtn').addEventListener('click', locate);
