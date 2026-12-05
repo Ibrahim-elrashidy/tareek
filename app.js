@@ -538,7 +538,7 @@
       const when = `${ar(d.getDate())}/${ar(d.getMonth() + 1)} ${ar(String(d.getHours()).padStart(2, '0'))}:${ar(String(d.getMinutes()).padStart(2, '0'))}`;
       return `<div class="trace" data-id="${t.id}">
         <div><b>${when}${t.vehicle ? ' · ' + t.vehicle : ''}${t.line ? ' · ' + esc(t.line) : ''}</b>${(t.from || t.to) ? '<small class="meta">' + esc(t.from || '؟') + ' ← ' + esc(t.to || 'مش محدد') + (t.partial ? ' (جزء من مشوار)' : '') + '</small>' : ''}<small>${fmtKm(s.dist)} · ${ar(Math.round(s.dur / 60))} دقيقة · ${ar(t.pts.length)} نقطة</small></div>
-        <div class="acts"><button data-act="up" title="بيبعت المسار مبسّطًا للمراجعة"${t.uploaded ? ' disabled' : ''}>${t.uploaded ? 'تم الرفع ✓' : 'رفع'}</button><button data-act="show">عرض</button><button data-act="del">حذف</button></div>
+        <div class="acts"><button data-act="up" title="بيبعت المسار مبسّطًا للمراجعة"${t.uploaded ? ' disabled' : ''}>${t.uploaded ? 'تم الرفع ✓' : (t.unconfirmed ? 'اتبعت؟ ارفع تاني' : 'رفع')}</button><button data-act="show">عرض</button><button data-act="del">حذف</button></div>
       </div>`;
     }).join('');
     box.querySelectorAll('.trace').forEach((el) => {
@@ -595,7 +595,7 @@
       });
       const j = await r.json();
       if (!j.success) throw new Error(j.message || 'fail');
-      t.uploaded = true;
+      t.uploaded = true; delete t.unconfirmed;
       saveTraces(list);
       renderTraces();
       recMsg('تم الرفع ✓ شكرًا، المسار هيتراجع ويتضاف للتطبيق.');
@@ -603,10 +603,11 @@
       // Some networks block the CORS preflight; send as a plain form post instead.
       try {
         await fetch('https://api.web3forms.com/submit', { method: 'POST', mode: 'no-cors', body: new URLSearchParams({ access_key: FORM_KEY, subject: 'TAREEK-TRACE', from_name: 'Tareek app', message: payload, botcheck: '' }) });
-        t.uploaded = true;
+        // no-cors hides the response, so we cannot know it arrived: keep it retryable and say so
+        t.unconfirmed = true;
         saveTraces(list);
         renderTraces();
-        recMsg('اتبعت ✓ شكرًا، المسار هيتراجع ويتضاف للتطبيق.');
+        recMsg('اتبعت بس معرفناش نتأكد إنه وصل. لو مش متأكد دوس «رفع» تاني (مفيش مشكلة لو اتبعت مرتين).');
       } catch (e2) {
         recMsg('الرفع ماتمش. جرّب تاني بعد شوية.');
       }
