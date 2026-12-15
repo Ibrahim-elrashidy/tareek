@@ -181,7 +181,7 @@ label.inline{display:block!important;white-space:normal}label.inline input{width
 
 /* new version waiting: a line at the top, never a guess about why it looks old */
 .update-bar{
-  position:absolute; top:64px; left:10px; right:10px; z-index:700;
+  position:absolute; top:64px; left:74px; right:10px; z-index:700;
   display:flex; align-items:center; justify-content:space-between; gap:10px;
   background:rgba(37,31,33,.95); color:#fff; border-radius:12px; padding:8px 12px;
   font-size:13px; box-shadow:0 4px 14px rgba(0,0,0,.25);
