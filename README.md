@@ -2,7 +2,9 @@
 
 Installable web app (PWA) that finds the nearest line between two points in Greater Cairo:
 microbuses, CTA buses and the three Cairo Metro lines, plus an opt-in GPS trip recorder whose
-traces can be exported as GeoJSON.
+traces can be exported as GeoJSON. The «كل الخطوط» screen lists every surveyed line (905 lines,
+2,930 stops) by mode, draws a chosen line with its stops, and finds the lines that stop near a
+point.
 
 ## Run locally
     python3 -m http.server 8123 --directory .
@@ -28,6 +30,11 @@ self-hosted tiles). The tile URL is read at runtime so it can be switched withou
   approximate in the app. Station order from Almasry Alyoum and Cairo360, names cross-checked
   with the Cairo governorate transport page.
 - Route/stop data: Transport for Cairo GTFS (Greater Cairo bus network), CC BY-NC-SA.
+  Citation shown in the app:
+  "Transport for Cairo. (2026). [Cairo] GTFS for Public Road-Transport [Data set]. Transport for Cairo."
+  Source: https://data.transportforcairo.com/catalogue/#/document/88 — licence
+  https://creativecommons.org/licenses/by-nc-sa/4.0/ . Fieldwork 2019–2023; the feed's service
+  calendar ends 2025-12-31, so the app shows lines and stops, never departure times.
   Non-commercial use only, attribution required, derived data under the same licence.
 - Map tiles: © OpenStreetMap contributors, ODbL.
 - Code: MIT, see LICENSE. The GTFS-derived route data keeps its CC BY-NC-SA terms, so the app
