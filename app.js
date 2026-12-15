@@ -1216,6 +1216,16 @@
     $('exportAll').addEventListener('click', exportGeoJson);
   }
 
+  function showUpdateBanner(reg) {
+    const el = $('updateBar');
+    if (!el || !el.hidden) return;
+    el.hidden = false;
+    $('updateNow').addEventListener('click', () => {
+      try { if (reg && reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) { /* older worker */ }
+      setTimeout(() => location.reload(), 600);
+    });
+  }
+
   function registerSw() {
     if ('serviceWorker' in navigator) {
       const hadSw = !!navigator.serviceWorker.controller;
@@ -1224,7 +1234,24 @@
         // a new version took over: reload once so it shows without the user doing anything
         if (hadSw && !reloaded && !rec.active && !draw.on) { reloaded = true; location.reload(); }
       });
-      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+        const check = () => { reg.update().catch(() => {}); };
+        check();
+        // a new version that installed but is not in charge yet: tell the rider instead of leaving him on the old app
+        const maybeWaiting = () => { if (reg.waiting && navigator.serviceWorker.controller) showUpdateBanner(reg); };
+        maybeWaiting();
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateBanner(reg);
+          });
+        });
+        // a home-screen app resumes instead of reloading, so look again every time it comes back
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+        window.addEventListener('focus', check);
+        setInterval(check, 30 * 60 * 1000);
+      }).catch(() => {});
     }
     let deferred = null;
     window.addEventListener('beforeinstallprompt', (e) => {
@@ -1267,6 +1294,6 @@
     map.setView([CAIRO.lat, CAIRO.lon], 12);
   }
 
-  window.__mb = { state, map: () => map, startRec, stopRec, loadTraces, runMatch, drawMetro };
+  window.__mb = { state, map: () => map, startRec, stopRec, loadTraces, runMatch, drawMetro, showUpdateBanner };
   document.addEventListener('DOMContentLoaded', init);
 })();
