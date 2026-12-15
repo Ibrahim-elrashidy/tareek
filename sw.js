@@ -1,5 +1,5 @@
 /* طريقك service worker: app shell offline + آخر البلاطات اللي شفتها */
-const VERSION = 'tr-v16';
+const VERSION = 'tr-v17';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'data/routes.json', 'data/metro.json', 'data/rail.json', 'data/community.json',
@@ -10,8 +10,11 @@ const TILE_LIMIT = 400;
 
 self.addEventListener('install', (e) => {
   // cache:'reload' skips the browser HTTP cache (GitHub Pages sends max-age=600), so a new version never installs old files
-  e.waitUntil(caches.open(VERSION).then((c) => Promise.all(SHELL.map((u) => fetch(new Request(u, { cache: 'reload' })).then((r) => { if (r.ok) return c.put(u, r); })))).then(() => self.skipWaiting()));
+  // allSettled: one missing or failed file must never block the whole update
+  e.waitUntil(caches.open(VERSION).then((c) => Promise.allSettled(SHELL.map((u) => fetch(new Request(u, { cache: 'reload' })).then((r) => { if (r.ok) return c.put(u, r); })))).then(() => self.skipWaiting()));
 });
+
+self.addEventListener('message', (e) => { if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting(); });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
