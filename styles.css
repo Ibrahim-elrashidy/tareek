@@ -195,3 +195,6 @@ label.inline{display:block!important;white-space:normal}label.inline input{width
   display:flex; align-items:center; gap:8px; font:inherit; font-size:13px; font-weight:600;
 }
 .round.wide span{white-space:nowrap}
+
+/* on a phone the sheet already says what to tap, and the bubble sat on the record button */
+@media (max-width:480px){ .hint{display:none} }
