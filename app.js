@@ -9,7 +9,7 @@
   const DRAFT_KEY = 'mb_draft_v1';
   const CAIRO = { lat: 30.045, lon: 31.24 };
 
-  const state = { rail: null, pick: 'origin', origin: null, dest: null, sel: 0, matches: [], data: null, metro: null, microOnly: false, metroOn: true };
+  const state = { rail: null, pick: 'origin', origin: null, dest: null, sel: 0, matches: [], data: null, metro: null, microOnly: false, metroOn: true, lines: null, lineMode: 'all', selLine: null };
   let map, userLayer, baseLayer, satLayer, locWatch, locFirst = true, netLayer, metroLayer, selLayer, altLayer, markerLayer, traceLayer, recLine;
   let rec = { active: false, watchId: null, pts: [], t0: 0, timer: null, line: null };
 
@@ -430,6 +430,7 @@
       maxZoom: 19,
       attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
     });
+    map.attributionControl.addAttribution('الخطوط: <a href="https://data.transportforcairo.com/catalogue/#/document/88" target="_blank" rel="noopener">Transport for Cairo</a> (CC BY-NC-SA)');
     L.control.zoom({ position: 'topleft' }).addTo(map);
     netLayer = L.layerGroup().addTo(map);
     metroLayer = L.layerGroup().addTo(map);
@@ -946,6 +947,8 @@
   function updateSheetH() {
     const s = document.querySelector('.sheet');
     document.getElementById('app').style.setProperty('--sheetH', s.offsetHeight + 'px');
+    // the sheet is in flow, so a taller pane shrinks the map: tell Leaflet, or its canvas and tiles keep the old size
+    if (map) map.invalidateSize();
   }
 
   function exportGeoJson() {
@@ -964,6 +967,175 @@
     a.download = 'tareek-traces.geojson';
     a.click();
     URL.revokeObjectURL(a.href);
+  }
+
+  /* ---------- كل الخطوط: browse the surveyed TfC lines ---------- */
+  const MODE_ORDER = ['P_O_14', 'CTA', 'CTA_M', 'P_B_8', 'COOP', 'BOX', 'MM', 'GRN', 'LTRA_M'];
+  const arNorm = (s) => String(s || '')
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+  let lineLayer, lineStopLayer, lineLimit = 60;
+
+  const lineModeRank = (ag) => { const i = MODE_ORDER.indexOf(ag); return i < 0 ? 99 : i; };
+
+  // One entry per real line: the two directions of a line share a name and a mode.
+  function buildLines() {
+    const g = new Map();
+    for (const r of state.data.routes) {
+      if (!r.pts || r.pts.length < 2) continue;
+      const k = r.na + '|' + r.ag;
+      let ln = g.get(k);
+      if (!ln) { ln = { na: r.na, ag: r.ag, dirs: [], stops: 0 }; g.set(k, ln); }
+      ln.dirs.push(r);
+      if (r.st && r.st.length > ln.stops) ln.stops = r.st.length;
+    }
+    state.lines = [...g.values()].sort((a, b) => lineModeRank(a.ag) - lineModeRank(b.ag) || a.na.localeCompare(b.na, 'ar'));
+  }
+
+  function renderModeChips() {
+    const counts = new Map();
+    for (const l of state.lines) counts.set(l.ag, (counts.get(l.ag) || 0) + 1);
+    const order = [...counts.keys()].sort((a, b) => lineModeRank(a) - lineModeRank(b));
+    const box = $('lineModes');
+    box.innerHTML = `<button type="button" class="chip active" data-ag="all">الكل (${ar(state.lines.length)})</button>` +
+      order.map((ag) => `<button type="button" class="chip" data-ag="${esc(ag)}">${esc(ag === 'LTRA_M' ? 'ميني باص (LTRA)' : modeName(ag))} (${ar(counts.get(ag))})</button>`).join('');
+    box.querySelectorAll('.chip').forEach((el) => el.addEventListener('click', () => {
+      state.lineMode = el.dataset.ag;
+      box.querySelectorAll('.chip').forEach((x) => x.classList.toggle('active', x === el));
+      lineLimit = 60;
+      renderLines();
+    }));
+  }
+
+  function lineMeta(ln) {
+    const bits = [modeName(ln.ag)];
+    if (ln.dirs.length > 1) bits.push('اتجاهين');
+    bits.push(ar(ln.stops) + ' محطة');
+    return bits.join(' · ');
+  }
+
+  function renderLines() {
+    const box = $('linesList');
+    if (!state.lines) return;
+    const q = arNorm($('lineQ').value);
+    let list = state.lines;
+    if (state.lineMode && state.lineMode !== 'all') list = list.filter((l) => l.ag === state.lineMode);
+    if (q) list = list.filter((l) => arNorm(l.na).includes(q));
+    $('linesCount').textContent = q || (state.lineMode !== 'all')
+      ? ar(list.length) + ' خط في النتيجة من ' + ar(state.lines.length)
+      : ar(state.lines.length) + ' خط مسح ميداني، تدوس على أي خط يترسم على الخريطة';
+    if (!list.length) {
+      box.innerHTML = '<p class="muted small">مفيش خط بالاسم ده. جرّب كلمة أقصر زي «رمسيس» أو «المعادي».</p>';
+      return;
+    }
+    const show = list.slice(0, lineLimit);
+    box.innerHTML = show.map((l) => `<button type="button" class="line-row" data-id="${esc(l.na + '|' + l.ag)}">
+        <span class="ln-name">${esc(l.na)}</span>
+        <small>${lineMeta(l)}</small>
+      </button>`).join('') +
+      (list.length > show.length
+        ? `<button type="button" class="chip plain" id="moreLines">شوف ${ar(Math.min(150, list.length - show.length))} كمان (فاضل ${ar(list.length - show.length)})</button>`
+        : '');
+    box.querySelectorAll('.line-row').forEach((el) => el.addEventListener('click', () => {
+      const ln = state.lines.find((x) => x.na + '|' + x.ag === el.dataset.id);
+      if (ln) openLine(ln, 0);
+    }));
+    const more = $('moreLines');
+    if (more) more.addEventListener('click', () => { lineLimit += 150; renderLines(); });
+  }
+
+  function clearLineDraw() {
+    if (lineLayer) lineLayer.clearLayers();
+    if (lineStopLayer) lineStopLayer.clearLayers();
+    state.selLine = null;
+  }
+
+  function openLine(ln, dir) {
+    state.selLine = { ln, dir: dir || 0 };
+    $('linesList').hidden = true;
+    $('linesCount').hidden = true;
+    $('lineDetail').hidden = false;
+    renderLineDetail();
+  }
+
+  function closeLineDetail() {
+    $('lineDetail').hidden = true;
+    $('lineDetail').innerHTML = '';
+    $('linesList').hidden = false;
+    $('linesCount').hidden = false;
+  }
+
+  function renderLineDetail() {
+    const sel = state.selLine;
+    if (!sel) return;
+    const ln = sel.ln;
+    const r = ln.dirs[sel.dir] || ln.dirs[0];
+    if (!lineLayer) { lineLayer = L.layerGroup().addTo(map); lineStopLayer = L.layerGroup().addTo(map); }
+    lineLayer.clearLayers();
+    lineStopLayer.clearLayers();
+    L.polyline(r.pts.map((p) => [p[0], p[1]]), { color: '#0f6f8f', weight: 6, opacity: 0.95, lineCap: 'round' }).addTo(lineLayer);
+    const stops = (r.st || []).map((si) => state.data.stops[si]).filter(Boolean);
+    stops.forEach((s, i) => {
+      const end = i === 0 || i === stops.length - 1;
+      L.circleMarker([s[2], s[3]], { radius: end ? 6 : 3.4, color: '#0f6f8f', weight: 2, fillColor: end ? '#0f6f8f' : '#fff', fillOpacity: 1 })
+        .addTo(lineStopLayer).bindTooltip(ar(i + 1) + '. ' + s[0]);
+    });
+    map.invalidateSize();
+    map.fitBounds(L.latLngBounds(r.pts.map((p) => [p[0], p[1]])), { padding: [30, 30] });
+    let len = 0;
+    for (let i = 1; i < r.pts.length; i++) len += km({ lat: r.pts[i - 1][0], lon: r.pts[i - 1][1] }, { lat: r.pts[i][0], lon: r.pts[i][1] });
+    const first = stops[0] ? stops[0][0] : '؟';
+    const last = stops.length ? stops[stops.length - 1][0] : '؟';
+    $('lineDetail').innerHTML = `
+      <div class="rec-head">
+        <h3>${esc(ln.na)}</h3>
+        <button type="button" class="chip plain small-chip" id="lineBack">رجوع للقايمة</button>
+      </div>
+      <p class="muted small" style="margin:2px 0 8px">${lineMeta(ln)} · ${fmtKm(len)}</p>
+      <div class="row">
+        ${ln.dirs.length > 1 ? `<button type="button" class="chip" id="flipDir">↔ الاتجاه التاني</button>` : ''}
+        <button type="button" class="chip plain" id="hideLine">امسح الرسم</button>
+      </div>
+      <p class="muted small" style="margin:0 0 6px">بيبدأ من <b>${esc(first)}</b> وينتهي عند <b>${esc(last)}</b>. المحطات اللي تحت مرقّمة بنفس ترتيب الخط.</p>
+      <ol class="stop-list">${stops.map((s, i) => `<li><span class="n">${ar(i + 1)}.</span>${esc(s[0])}</li>`).join('')}</ol>
+      <p class="muted small">المواعيد مش متاحة: بيانات المسح دي بتقول الخطوط والمحطات، مش مواعيد وصول حقيقية.</p>`;
+    $('lineBack').addEventListener('click', closeLineDetail);
+    $('hideLine').addEventListener('click', () => { clearLineDraw(); closeLineDetail(); });
+    const flip = $('flipDir');
+    if (flip) flip.addEventListener('click', () => { openLine(ln, sel.dir ? 0 : 1); });
+  }
+
+  // Lines with a stop near the middle of the map.
+  function showNearby() {
+    const c = map.getCenter();
+    const out = [];
+    for (const ln of state.lines) {
+      let best = null;
+      for (const r of ln.dirs) {
+        for (const si of (r.st || [])) {
+          const s = state.data.stops[si];
+          if (!s) continue;
+          const d = km({ lat: s[2], lon: s[3] }, { lat: c.lat, lon: c.lng });
+          if (!best || d < best.d) best = { d, name: s[0] };
+        }
+      }
+      if (best && best.d < 0.45) out.push({ ln, d: best.d, name: best.name });
+    }
+    out.sort((a, b) => a.d - b.d);
+    closeLineDetail();
+    $('linesCount').textContent = out.length
+      ? ar(out.length) + ' خط بيقف على بعد أقل من ٤٥٠ متر من نص الخريطة'
+      : 'مفيش خط مسجّل بيقف قريب من نص الخريطة. حرّك الخريطة على شارع رئيسي وجرّب تاني.';
+    const box = $('linesList');
+    box.innerHTML = out.slice(0, 40).map((x) => `<button type="button" class="line-row" data-id="${esc(x.ln.na + '|' + x.ln.ag)}">
+        <span class="ln-name">${esc(x.ln.na)}</span>
+        <small>${lineMeta(x.ln)} · أقرب محطة: ${esc(x.name)} (${fmtWalk(x.d)})</small>
+      </button>`).join('');
+    box.querySelectorAll('.line-row').forEach((el) => el.addEventListener('click', () => {
+      const ln = state.lines.find((x2) => x2.na + '|' + x2.ag === el.dataset.id);
+      if (ln) openLine(ln, 0);
+    }));
   }
 
   /* ---------- ui wiring ---------- */
@@ -1011,6 +1183,28 @@
       drawMetro();
       runMatch();
     });
+    $('linesBtn').addEventListener('click', () => {
+      if (draw.on) endDraw();
+      $('linesPane').hidden = false;
+      $('resultPane').hidden = true;
+      $('recPane').hidden = true;
+      document.getElementById('app').classList.add('linesOpen');
+      $('hint').classList.add('hide');
+      updateSheetH();
+      setTimeout(updateSheetH, 320);
+      renderLines();
+    });
+    $('closeLines').addEventListener('click', () => {
+      $('linesPane').hidden = true;
+      $('resultPane').hidden = false;
+      document.getElementById('app').classList.remove('linesOpen');
+      updateSheetH();
+      setTimeout(updateSheetH, 320);
+    });
+    $('lineSearch').addEventListener('submit', (e) => { e.preventDefault(); lineLimit = 60; renderLines(); });
+    $('lineQ').addEventListener('input', () => { lineLimit = 60; renderLines(); });
+    $('nearBtn').addEventListener('click', showNearby);
+    $('clearLine').addEventListener('click', () => { clearLineDraw(); renderLines(); });
     window.addEventListener('resize', updateSheetH);
     $('startRec').addEventListener('click', startRec);
     $('stopRec').addEventListener('click', stopRec);
@@ -1058,6 +1252,8 @@
     state.community = (community && community.traces || []).map((c) => ({ community: true, id: c.id, vehicle: c.vehicle, line: c.line, from: c.from, to: c.to, pts: c.c.map((p) => [p[1], p[0], 0, 0]) }));
     state.data = routes;
     state.metro = metro;
+    buildLines();
+    renderModeChips();
     setupMap();
     drawMetro();
     map.on('zoomend moveend', updateStationLabels);
