@@ -29,16 +29,23 @@ self-hosted tiles). The tile URL is read at runtime so it can be switched withou
   station list (phase 1 stations in operation, plus the Moqattam extension) and is labelled
   approximate in the app. Station order from Almasry Alyoum and Cairo360, names cross-checked
   with the Cairo governorate transport page.
-- Route/stop data: Transport for Cairo GTFS (Greater Cairo bus network), CC BY-NC-SA.
-  Citation shown in the app:
-  "Transport for Cairo. (2026). [Cairo] GTFS for Public Road-Transport [Data set]. Transport for Cairo."
-  Source: https://data.transportforcairo.com/catalogue/#/document/88 — licence
-  https://creativecommons.org/licenses/by-nc-sa/4.0/ . Fieldwork 2019–2023; the feed's service
-  calendar ends 2025-12-31, so the app shows lines and stops, never departure times.
-  Non-commercial use only, attribution required, derived data under the same licence.
+- Route/stop data: Transport for Cairo GTFS, dataset "[Cairo] GTFS for Public Road-Transport"
+  (portal document 88, https://data.transportforcairo.com/catalogue/#/document/88). This is the
+  release we use: published 2025-09-09, record last updated 2025-10-26, feed service dates
+  2025-01-01 to 2025-12-31, fieldwork 2019-2023. Licence: CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). The portal's licence field is empty and mirrors
+  disagree (one lists CC BY-NC-SA 2.0, another CC BY 4.0), so we follow the record's own ISO 19139
+  metadata, which states "Creative Commons Attribution 4.0 International (CC BY 4.0)" under
+  MD_LegalConstraints/otherConstraints for both the road and metro records. CC BY 4.0 carries no
+  NonCommercial and no ShareAlike condition, so the app may carry ads or charge; what it requires is
+  attribution, a link to the licence, and a note of what we changed.
+  Changes we made: route shapes simplified to about 10 m tolerance (531,958 shape points in the feed
+  down to 43,973), stops trimmed to those the routes use (2,997 to 2,930), and schedules,
+  frequencies and fares dropped - the app shows lines and stops only, never departure times.
+  Attribution shown in the app: "Transport for Cairo. (2025). [Cairo] GTFS for Public Road-Transport
+  [Data set]. Transport for Cairo."
 - Map tiles: © OpenStreetMap contributors, ODbL.
-- Code: MIT, see LICENSE. The GTFS-derived route data keeps its CC BY-NC-SA terms, so the app
-  stays non-commercial.
+- Code: MIT, see LICENSE. The GTFS-derived route data stays under CC BY 4.0 as above.
 
 ## Community traces
 Riders can upload a recorded trace from the app (opens a prefilled GitHub issue). `python3 tools/merge_traces.py` reviews open "مسار" issues and merges valid ones into `data/community.json`. Rail data: OpenStreetMap contributors (ODbL), HOT/HDX snapshot 2026-11-15.
