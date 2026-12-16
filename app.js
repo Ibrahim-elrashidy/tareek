@@ -1268,13 +1268,38 @@
     });
   }
 
-  async function init() {
-    const [routes, metro, rail, community] = await Promise.all([
-      fetch('data/routes.json').then((r) => r.json()),
+  // One retry before giving up: the first fetch can lose a race with a service worker swap.
+  async function loadAll() {
+    const grab = async () => Promise.all([
+      fetch('data/routes.json').then((r) => { if (!r.ok) throw new Error('routes ' + r.status); return r.json(); }),
       fetch('data/metro.json').then((r) => r.json()).catch(() => null),
       fetch('data/rail.json').then((r) => r.json()).catch(() => null),
       fetch('data/community.json').then((r) => r.json()).catch(() => null),
     ]);
+    try {
+      return await grab();
+    } catch (e) {
+      await new Promise((r) => setTimeout(r, 900));
+      return await grab();
+    }
+  }
+
+  function showLoadError() {
+    const el = $('loadErr');
+    if (!el) return;
+    el.hidden = false;
+    $('loadRetry').addEventListener('click', () => location.reload());
+  }
+
+  async function init() {
+    let loaded;
+    try {
+      loaded = await loadAll();
+    } catch (e) {
+      showLoadError();
+      return;
+    }
+    const [routes, metro, rail, community] = loaded;
     state.rail = rail;
     state.community = (community && community.traces || []).map((c) => ({ community: true, id: c.id, vehicle: c.vehicle, line: c.line, from: c.from, to: c.to, pts: c.c.map((p) => [p[1], p[0], 0, 0]) }));
     state.data = routes;
