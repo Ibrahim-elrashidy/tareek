@@ -198,3 +198,12 @@ label.inline{display:block!important;white-space:normal}label.inline input{width
 
 /* on a phone the sheet already says what to tap, and the bubble sat on the record button */
 @media (max-width:480px){ .hint{display:none} }
+
+/* data did not load: say so instead of showing an empty map */
+.load-err{
+  position:absolute; inset:0; z-index:650; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:14px; text-align:center;
+  background:rgba(250,247,245,.96); padding:24px;
+}
+.load-err p{margin:0; font-size:15px; font-weight:600; color:var(--ink)}
+.load-err button{background:var(--teal); color:#fff; border:none; border-radius:10px; padding:12px 22px; font:inherit; font-weight:600}
