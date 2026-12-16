@@ -430,7 +430,7 @@
       maxZoom: 19,
       attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
     });
-    map.attributionControl.addAttribution('الخطوط: <a href="https://data.transportforcairo.com/catalogue/#/document/88" target="_blank" rel="noopener">Transport for Cairo</a> (CC BY-NC-SA)');
+    map.attributionControl.addAttribution('الخطوط: <a href="https://data.transportforcairo.com/catalogue/#/document/88" target="_blank" rel="noopener">Transport for Cairo</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>');
     L.control.zoom({ position: 'topleft' }).addTo(map);
     netLayer = L.layerGroup().addTo(map);
     metroLayer = L.layerGroup().addTo(map);
