@@ -1,5 +1,5 @@
 /* طريقك service worker: app shell offline + آخر البلاطات اللي شفتها */
-const VERSION = 'tr-v19';
+const VERSION = 'tr-v20';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'data/routes.json', 'data/metro.json', 'data/rail.json', 'data/community.json',
